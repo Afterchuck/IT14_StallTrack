@@ -62,7 +62,7 @@
                             <td><strong>{{ $stall->stall_number }}</strong><small>{{ $stall->location ?: 'Location not set' }}</small></td>
                             <td>{{ $stall->market_section }}</td>
                             <td>{{ $stall->stall_type ?: 'Not specified' }}<small>{{ $stall->dimensions ?: 'Dimensions not set' }}</small></td>
-                            <td>{{ $rental?->vendor?->name ?: 'Vacant' }}</td>
+                            <td>{{ $stall->assigned_vendor_name ?: ($rental?->vendor?->name ?: 'Vacant') }}</td>
                             <td>{{ $stall->monthly_rate !== null ? '₱'.number_format((float) $stall->monthly_rate, 2) : 'Not set' }}</td>
                             <td><span class="vendor-status-pill {{ $stall->status === 'Available' ? 'active' : 'pending' }}">{{ $stall->status }}</span></td>
                             <td class="whitespace-nowrap">
@@ -70,7 +70,7 @@
                                     <button
                                         type="button"
                                         class="inline-flex size-8 items-center justify-center rounded border border-slate-300 bg-white text-slate-500 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-700"
-                                        onclick='openEditStallModal(@json($stall), "{{ addslashes($rental?->vendor?->name ?? 'Vacant') }}")'
+                                        onclick='openEditStallModal(@json($stall), "{{ addslashes($stall->assigned_vendor_name ?: ($rental?->vendor?->name ?? 'Vacant')) }}")'
                                         data-stall-id="{{ $stall->id }}"
                                         aria-label="Edit stall {{ $stall->stall_number }}"
                                         title="Edit stall"
@@ -384,6 +384,7 @@
                             <option value="Occupied">Occupied</option>
                             <option value="Inactive">Inactive (Under maintenance)</option>
                         </select>
+                        <small id="edit_stall_status_help" class="text-xs text-amber-700 hidden">Unassign the vendor from this stall before setting it to available.</small>
                     </label>
                 </div>
 
@@ -480,6 +481,9 @@
             document.getElementById('edit_stall_width').value = isRetry ? modal.dataset.oldWidth : (stall.width_m || '');
             document.getElementById('edit_stall_rate_per_sqm').value = isRetry ? modal.dataset.oldRatePerSqm : (stall.rate_per_sqm || '');
             document.getElementById('edit_stall_status').value = isRetry ? modal.dataset.oldStatus : (stall.status || 'Available');
+            const availableStatusOption = document.querySelector('#edit_stall_status option[value="Available"]');
+            availableStatusOption.disabled = Boolean(stall.assigned_vendor_name);
+            document.getElementById('edit_stall_status_help').classList.toggle('hidden', !stall.assigned_vendor_name);
             updateStallRate('edit_stall_length', 'edit_stall_width', 'edit_stall_rate_per_sqm', 'edit_stall_rate', 'edit_stall_area_output');
             openModal('editStallModal');
         }

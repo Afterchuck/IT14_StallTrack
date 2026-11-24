@@ -204,8 +204,9 @@
                     </label>
                     <div class="app-modal-grid">
                         <label class="app-modal-field">
-                            <span>Linked Stall <span class="text-rose-500">*</span></span>
-                            <select name="stall_number" id="edit_vendor_stall_number" required>
+                            <span>Linked Stall</span>
+                            <select name="stall_number" id="edit_vendor_stall_number">
+                                <option value="">No stall assigned</option>
                                 @foreach ($editableStalls as $stall)
                                     <option value="{{ $stall->stall_number }}" data-status="{{ $stall->status }}" data-section="{{ $stall->market_section }}" data-rate="{{ $stall->monthly_rate }}">
                                         {{ $stall->stall_number }} - {{ $stall->market_section }}
@@ -214,14 +215,14 @@
                             </select>
                         </label>
                         <label class="app-modal-field">
-                            <span>Market Section <span class="text-rose-500">*</span></span>
-                            <input type="text" name="market_section" id="edit_vendor_market_section" maxlength="100" required>
+                            <span>Market Section</span>
+                            <input type="text" name="market_section" id="edit_vendor_market_section" maxlength="100">
                         </label>
                     </div>
                     <div class="app-modal-grid">
                         <label class="app-modal-field">
-                            <span>Rental Rate (₱) <span class="text-rose-500">*</span></span>
-                            <input type="number" name="monthly_rent" id="edit_vendor_monthly_rent" min="0" step="0.01" required>
+                            <span>Rental Rate (₱)</span>
+                            <input type="number" name="monthly_rent" id="edit_vendor_monthly_rent" min="0" step="0.01">
                         </label>
                         <label class="app-modal-field">
                             <span>Billing Cycle <span class="text-rose-500">*</span></span>
@@ -321,13 +322,14 @@
 
             const stallSelect = document.getElementById('edit_vendor_stall_number');
             Array.from(stallSelect.options).forEach(option => {
-                option.disabled = option.dataset.status !== 'Available' && option.value !== button.dataset.vendorStallNumber;
+                option.disabled = option.value !== '' && option.dataset.status !== 'Available' && option.value !== button.dataset.vendorStallNumber;
             });
             stallSelect.onchange = function () {
                 const selectedOption = this.options[this.selectedIndex];
                 document.getElementById('edit_vendor_market_section').value = selectedOption.dataset.section || '';
                 document.getElementById('edit_vendor_monthly_rent').value = selectedOption.dataset.rate || '';
             };
+            stallSelect.onchange();
 
             openModal('editVendorModal');
         }

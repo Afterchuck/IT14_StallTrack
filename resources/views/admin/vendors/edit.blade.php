@@ -8,8 +8,8 @@
         <label class="field">Residential address<textarea name="residential_address">{{ old('residential_address', $vendor->residential_address) }}</textarea></label>
         <div class="form-grid">
             <label class="field">Linked stall number
-                <select name="stall_number" id="stall_number" required>
-                    <option value="">Select available stall</option>
+                <select name="stall_number" id="stall_number">
+                    <option value="">No stall assigned</option>
                     @if ($vendor->stall_number && ! $stalls->contains('stall_number', $vendor->stall_number))
                         <option value="{{ $vendor->stall_number }}"
                             data-section="{{ $vendor->market_section }}"
@@ -29,12 +29,12 @@
                 </select>
             </label>
             <label class="field">Market section
-                <input name="market_section" id="market_section" value="{{ old('market_section', $vendor->market_section) }}" required>
+                <input name="market_section" id="market_section" value="{{ old('market_section', $vendor->market_section) }}">
             </label>
         </div>
         <div class="form-grid">
             <label class="field">Rental rate
-                <input name="monthly_rent" id="monthly_rent" type="number" min="0" step="0.01" value="{{ old('monthly_rent', $vendor->monthly_rent) }}" required>
+                <input name="monthly_rent" id="monthly_rent" type="number" min="0" step="0.01" value="{{ old('monthly_rent', $vendor->monthly_rent) }}">
             </label>
             <label class="field">Billing cycle
                 <select name="billing_cycle">
@@ -54,17 +54,16 @@
             const monthlyRentInput = document.getElementById('monthly_rent');
 
             if (stallSelect) {
+                const updateStallDetails = function () {
+                    const selectedOption = stallSelect.options[stallSelect.selectedIndex];
+                    marketSectionInput.value = selectedOption.dataset.section || '';
+                    monthlyRentInput.value = selectedOption.dataset.rate || '';
+                };
+
                 stallSelect.addEventListener('change', function () {
-                    const selectedOption = this.options[this.selectedIndex];
-                    if (selectedOption && selectedOption.dataset) {
-                        if (selectedOption.dataset.section && marketSectionInput) {
-                            marketSectionInput.value = selectedOption.dataset.section;
-                        }
-                        if (selectedOption.dataset.rate && monthlyRentInput) {
-                            monthlyRentInput.value = parseFloat(selectedOption.dataset.rate).toFixed(2);
-                        }
-                    }
+                    updateStallDetails();
                 });
+
             }
         });
     </script>

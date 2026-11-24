@@ -282,31 +282,38 @@ class AuthController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'stall_number' => ['required', 'string', 'max:20', 'exists:stalls,stall_number'],
+            'stall_number' => ['nullable', 'string', 'max:20', 'exists:stalls,stall_number'],
             'contact_number' => ['nullable', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:255', 'unique:vendors,email,'.$vendor->id],
             'residential_address' => ['nullable', 'string', 'max:1000'],
-            'market_section' => ['required', 'string', 'max:100'],
-            'monthly_rent' => ['required', 'numeric', 'min:0'],
+            'market_section' => ['nullable', 'string', 'max:100'],
+            'monthly_rent' => ['nullable', 'numeric', 'min:0'],
             'billing_cycle' => ['required', 'in:Monthly,Quarterly,Bi-weekly,Weekly'],
             'contract_start_date' => ['required', 'date'],
             'contract_end_date' => ['required', 'date', 'after_or_equal:contract_start_date'],
             'status' => ['required', 'in:Active,Inactive'],
         ]);
+        $validated['stall_number'] = $validated['stall_number'] ?? null;
+        $validated['market_section'] = $validated['market_section'] ?? null;
+        $validated['monthly_rent'] = $validated['monthly_rent'] ?? null;
 
         DB::transaction(function () use ($validated, $vendor): void {
             $oldStallNumber = $vendor->stall_number;
             $oldStall = $oldStallNumber
                 ? Stall::query()->lockForUpdate()->where('stall_number', $oldStallNumber)->first()
                 : null;
-            $newStall = Stall::query()->lockForUpdate()->where('stall_number', $validated['stall_number'])->firstOrFail();
-            $existingRentalId = Rental::query()
-                ->where('vendor_id', $vendor->id)
-                ->where('stall_id', $newStall->id)
-                ->where('status', 'Active')
-                ->value('id');
+            $newStall = filled($validated['stall_number'])
+                ? Stall::query()->lockForUpdate()->where('stall_number', $validated['stall_number'])->firstOrFail()
+                : null;
+            $existingRentalId = $newStall
+                ? Rental::query()
+                    ->where('vendor_id', $vendor->id)
+                    ->where('stall_id', $newStall->id)
+                    ->where('status', 'Active')
+                    ->value('id')
+                : null;
 
-            if ($validated['status'] === 'Active') {
+            if ($newStall && $validated['status'] === 'Active') {
                 $this->ensureStallAvailable($newStall, $existingRentalId);
             }
 
@@ -322,6 +329,12 @@ class AuthController extends Controller
                 Rental::where('vendor_id', $vendor->id)
                     ->whereHas('stall', fn ($q) => $q->where('stall_number', $oldStallNumber))
                     ->update(['status' => 'Terminated']);
+            }
+
+            if (! $newStall) {
+                Rental::where('vendor_id', $vendor->id)->where('status', 'Active')->update(['status' => 'Terminated']);
+
+                return;
             }
 
             $newStall->update(['status' => $vendor->status === 'Active' ? 'Occupied' : 'Available']);
@@ -497,7 +510,13 @@ class AuthController extends Controller
             'status' => ['nullable', 'in:Available,Occupied,Inactive'],
             'section' => ['nullable', 'string', 'max:100'],
         ]);
-        $query = Stall::with(['rentals' => fn ($rentalQuery) => $rentalQuery->active()->with('vendor')])
+        $query = Stall::query()
+            ->addSelect(['assigned_vendor_name' => Vendor::query()
+                ->select('name')
+                ->whereColumn('vendors.stall_number', 'stalls.stall_number')
+                ->latest('id')
+                ->limit(1)])
+            ->with(['rentals' => fn ($rentalQuery) => $rentalQuery->active()->with('vendor')])
             ->withCount('rentals')
             ->orderBy('stall_number');
 
@@ -594,7 +613,20 @@ class AuthController extends Controller
         ]);
 
         $validated = $this->calculateStallRate($validated);
-        $stall->update($validated);
+        DB::transaction(function () use ($stall, $validated): void {
+            $lockedStall = Stall::query()->lockForUpdate()->findOrFail($stall->id);
+            $isAssignedToVendor = Vendor::query()
+                ->where('stall_number', $lockedStall->stall_number)
+                ->exists();
+
+            if ($validated['status'] === 'Available' && $isAssignedToVendor) {
+                throw ValidationException::withMessages([
+                    'status' => 'Unassign the vendor from this stall before setting it to available.',
+                ]);
+            }
+
+            $lockedStall->update($validated);
+        });
         $this->recordActivity('updated', $stall, "Updated stall {$stall->stall_number}.");
 
         return redirect()->route('stalls')->with('success', "Stall {$stall->stall_number} updated successfully.");
