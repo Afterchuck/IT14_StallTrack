@@ -8,16 +8,64 @@ use App\Models\Rental;
 use App\Models\Stall;
 use App\Models\Vendor;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use App\Notifications\CollectionRecorded;
 
 class CollectorController extends Controller
 {
+    public function confirmCollection(Request $request, Vendor $vendor): RedirectResponse
+    {
+        $data = $request->validate([
+            'payment_method' => ['required', 'in:QR Pay,Cash'],
+        ]);
+        $rental = Rental::with('stall')->where('vendor_id', $vendor->id)->active()->latest()->first();
+
+        abort_unless($rental !== null, 404);
+
+        $bill = $rental->bills()->outstanding()->orderBy('due_date')->first();
+
+        if ($bill === null) {
+            return redirect()->route('collector.vendor', $vendor)
+                ->with('error', 'There is no outstanding bill to collect for this vendor.');
+        }
+
+        $payment = DB::transaction(function () use ($data, $request, $bill): Payment {
+            $lockedBill = Bill::lockForUpdate()->findOrFail($bill->id);
+            $amount = (string) $lockedBill->balance;
+
+            if (Bill::cents($amount) <= 0) {
+                abort(422, 'This bill has already been paid.');
+            }
+
+            $lockedBill->update(['paid_amount' => $lockedBill->amount]);
+
+            return $lockedBill->payments()->create([
+                'vendor_id' => $lockedBill->vendor_id,
+                'vendor_name' => $lockedBill->vendor_name,
+                'amount' => $amount,
+                'paid_at' => today(),
+                'payment_method' => $data['payment_method'] === 'Cash' ? 'Cash' : 'Bank transfer',
+                'notes' => 'Collected by collector via '.$data['payment_method'].'.',
+                'status' => 'Paid',
+                'recorded_by' => $request->user()->id,
+            ]);
+        });
+
+        $payment->load('bill');
+        $vendor->notify(new CollectionRecorded($payment, $data['payment_method']));
+
+        return redirect()->route('collector.vendor', $vendor)->with('success', 'Payment confirmed and the vendor was notified.');
+    }
+
     public function vendor(Vendor $vendor): View
     {
         $rental = Rental::with([
             'stall',
-            'bills' => fn (Builder $query) => $query->outstanding()->orderBy('due_date'),
+            'bills' => fn (HasMany $query) => $query->outstanding()->orderBy('due_date'),
         ])->where('vendor_id', $vendor->id)->active()->latest()->first();
 
         abort_unless($rental !== null, 404);
@@ -42,7 +90,7 @@ class CollectorController extends Controller
     {
         $search = trim((string) $request->input('search', ''));
         $today = today();
-        $rentals = Rental::with(['vendor', 'stall', 'bills' => fn (Builder $query) => $query->outstanding()->orderBy('due_date')])
+        $rentals = Rental::with(['vendor', 'stall', 'bills' => fn (HasMany $query) => $query->outstanding()->orderBy('due_date')])
             ->active()
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
@@ -66,6 +114,7 @@ class CollectorController extends Controller
             'digitalToday' => $digitalToday,
             'collectedToday' => $cashToday + $digitalToday,
             'expectedToday' => Bill::outstanding()->whereDate('due_date', $today)->sum('amount'),
+            'notifications' => $request->user()->notifications()->latest()->limit(5)->get(),
         ]);
     }
 }

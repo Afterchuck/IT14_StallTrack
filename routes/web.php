@@ -13,9 +13,11 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     if (auth()->check()) {
-        return redirect()->route(auth()->user()->role === 'vendor'
-            ? 'vendor.dashboard'
-            : 'dashboard');
+        return redirect()->route(match (auth()->user()->role) {
+            'vendor' => 'vendor.dashboard',
+            'collector' => 'collector.dashboard',
+            default => 'dashboard',
+        });
     }
 
     return app(AuthController::class)->showLogin();
@@ -24,6 +26,8 @@ Route::get('/', function () {
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('login.store');
+    Route::get('/collector-login', [AuthController::class, 'showCollectorLogin'])->name('collector.login');
+    Route::post('/collector-login', [AuthController::class, 'collectorLogin'])->middleware('throttle:login')->name('collector.login.store');
     Route::get('/forgot-password', [PasswordResetController::class, 'showLinkRequestForm'])->name('password.request');
     Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLinkEmail'])->middleware('throttle:password-reset-request')->name('password.email');
     Route::get('/reset-password/{token}', [PasswordResetController::class, 'showResetForm'])->name('password.reset');
@@ -91,6 +95,7 @@ Route::middleware(['auth', 'role:vendor', EnsureVendorApproved::class])->group(f
 Route::middleware(['auth', 'role:collector'])->group(function () {
     Route::get('/collector-dashboard', [CollectorController::class, 'dashboard'])->name('collector.dashboard');
     Route::get('/collector/vendors/{vendor}', [CollectorController::class, 'vendor'])->name('collector.vendor');
+    Route::post('/collector/vendors/{vendor}/collection', [CollectorController::class, 'confirmCollection'])->name('collector.collection.confirm');
 });
 
 Route::middleware('auth')->group(function () {

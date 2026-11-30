@@ -166,6 +166,14 @@ After logging in, a collector is redirected to /collector-dashboard.
 The collector routes use role:collector middleware, so admins, vendors, and
 other authenticated users cannot access them.
 
+In local and testing environments, DatabaseSeeder creates this collector
+account automatically:
+
+Email: collector@stalltrack.com
+Password: collector123
+
+Set DEMO_COLLECTOR_PASSWORD in .env to use a different local password.
+
 
 INSTALLATION
 ------------
@@ -173,14 +181,15 @@ Requirements:
 - PHP 8.3 or newer
 - Composer
 - Node.js and npm
-- A supported Laravel database connection
+- MySQL running through Laragon
 
 Install dependencies:
 
 composer install
 npm install
 
-Configure the database in the .env file, then run:
+Create a MySQL database named `stalltrack` in Laragon/phpMyAdmin, configure the
+database credentials in the .env file, then run:
 
 php artisan key:generate
 php artisan migrate

@@ -39,15 +39,88 @@
 
     <main class="mx-auto max-w-[1400px] px-5 py-6 lg:px-8">
         <div class="mb-5 flex flex-wrap items-center gap-3"><a class="text-sm font-semibold text-emerald-700 no-underline" href="{{ route('collector.dashboard') }}">← Back to roster</a><span class="text-slate-300">/</span><span class="text-sm text-slate-500">Vendor collection</span></div>
+        @if (session('success'))
+            <div class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">{{ session('success') }}</div>
+        @endif
+        @if (session('error'))
+            <div class="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="alert">{{ session('error') }}</div>
+        @endif
         <section class="mb-5 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><div class="grid size-12 place-items-center rounded-lg bg-emerald-50 text-xl text-emerald-700">▣</div><div class="mr-auto"><h1 class="text-xl font-bold text-[#10233f]">{{ $vendor->name }}</h1><p class="mt-1 text-xs text-slate-500">{{ $vendor->email ?? 'No email recorded' }} · {{ $vendor->contact_number ?? 'No phone recorded' }}</p><p class="mt-1 text-xs font-semibold text-emerald-700">{{ $stall?->stall_number ?? $rental->contract_number }} · {{ $stall?->market_section ?? 'Unassigned section' }}</p></div><span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">Active rental</span></section>
 
         <div class="grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
             <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><div class="mb-4 flex items-center justify-between"><div><h2 class="font-bold text-[#10233f]">Scan to Pay</h2><p class="mt-1 text-xs text-slate-500">Black and white payment reference</p></div><span class="rounded-full bg-slate-100 px-3 py-1 text-[10px] font-bold text-slate-700">QR PAY</span></div><div class="flex justify-center rounded-lg bg-slate-50 p-5"><svg class="h-64 w-64 bg-white p-3" viewBox="0 0 {{ $qrSize }} {{ $qrSize }}" role="img" aria-label="Black and white payment reference QR"><rect width="{{ $qrSize }}" height="{{ $qrSize }}" fill="white"/>@foreach ($qrModules as [$row, $column])<rect x="{{ $column }}" y="{{ $row }}" width="1" height="1" fill="black"/>@endforeach</svg></div><p class="mt-3 text-center font-mono text-[10px] text-slate-500">Ref: {{ $qrReference }}</p><strong class="mt-2 block text-center text-3xl text-[#10233f]">{{ $bill ? $currency($bill->balance) : $currency($rental->rent_amount) }}</strong><p class="mt-1 text-center text-xs text-slate-500">{{ $bill ? 'Outstanding bill balance' : 'Current rental amount' }}</p></section>
 
-            <div class="grid gap-5"><section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="font-bold text-[#10233f]">Fee assessment breakdown</h2><div class="mt-4 space-y-3 text-sm"><div class="flex justify-between gap-4"><span class="text-slate-500">Rental amount</span><strong>{{ $currency($rental->rent_amount) }}</strong></div><div class="flex justify-between gap-4"><span class="text-slate-500">Billing cycle</span><strong>{{ $rental->billing_cycle }}</strong></div><div class="flex justify-between gap-4"><span class="text-slate-500">Due date</span><strong>{{ $bill?->due_date?->format('M d, Y') ?? 'No bill issued' }}</strong></div><div class="mt-4 flex justify-between rounded-lg bg-emerald-50 p-3 text-emerald-800"><span class="font-semibold">Total payable today</span><strong>{{ $bill ? $currency($bill->balance) : $currency($rental->rent_amount) }}</strong></div></div></section><section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="font-bold text-[#10233f]">Collection modes & dispatch</h2><div class="mt-4 grid grid-cols-3 gap-2 text-center text-[11px]"><div class="rounded bg-slate-900 p-3 font-semibold text-white">QR Pay</div><div class="rounded bg-slate-100 p-3 text-slate-600">Cash Hand</div><div class="rounded bg-slate-100 p-3 text-slate-600">Cheque</div></div><p class="mt-4 text-xs text-slate-500">Use the selected payment method when recording the collection in StallTrack.</p></section></div>
+            <div class="grid gap-5"><section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="font-bold text-[#10233f]">Fee assessment breakdown</h2><div class="mt-4 space-y-3 text-sm"><div class="flex justify-between gap-4"><span class="text-slate-500">Rental amount</span><strong>{{ $currency($rental->rent_amount) }}</strong></div><div class="flex justify-between gap-4"><span class="text-slate-500">Billing cycle</span><strong>{{ $rental->billing_cycle }}</strong></div><div class="flex justify-between gap-4"><span class="text-slate-500">Due date</span><strong>{{ $bill?->due_date?->format('M d, Y') ?? 'No bill issued' }}</strong></div><div class="mt-4 flex justify-between rounded-lg bg-emerald-50 p-3 text-emerald-800"><span class="font-semibold">Total payable today</span><strong>{{ $bill ? $currency($bill->balance) : $currency($rental->rent_amount) }}</strong></div></div></section><section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="font-bold text-[#10233f]">Collection modes & dispatch</h2><div class="mt-4 grid grid-cols-2 gap-2 text-center text-[11px]"><button class="collection-mode-option rounded bg-slate-900 p-3 font-semibold text-white" data-collection-mode="QR Pay" type="button">QR Pay</button><button class="collection-mode-option rounded bg-slate-100 p-3 text-slate-600" data-collection-mode="Cash" type="button">Cash Hand</button></div><p class="mt-4 text-xs text-slate-500">Select QR Pay or Cash Hand before confirming the collection.</p></section></div>
         </div>
 
         <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><div class="mb-4 flex items-center justify-between"><div><h2 class="font-bold text-[#10233f]">Recent field collections</h2><p class="mt-1 text-xs text-slate-500">Recorded payments for this vendor</p></div><span class="text-xs text-slate-500">{{ $payments->count() }} records</span></div><div class="grid gap-3 md:grid-cols-3">@forelse ($payments as $payment)<article class="rounded-lg bg-slate-50 p-4"><p class="text-[10px] text-slate-500">{{ $payment->paid_at?->format('M d, Y') }}</p><strong class="mt-2 block text-lg text-[#10233f]">{{ $currency($payment->amount) }}</strong><span class="mt-1 block text-xs text-emerald-700">{{ $payment->payment_method ?? 'Payment recorded' }}</span></article>@empty<div class="rounded-lg bg-slate-50 p-5 text-sm text-slate-500 md:col-span-3">No payments have been recorded for this vendor.</div>@endforelse</div></section>
+        <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="text-sm font-bold text-[#10233f]">Confirm collection</h2><p class="mt-1 text-xs text-slate-500">Choose how this payment was received before confirming it.</p><div class="mt-4"><button class="w-full rounded-md bg-emerald-700 px-4 py-3 text-sm font-semibold text-white" id="verify-collection" type="button">◎ Verify &amp; Confirm Payment Received</button></div><p class="mt-3 text-xs text-slate-500" id="active-collection-mode">Active payment mode: QR Pay</p></section>
     </main>
+
+    <div class="fixed inset-0 z-50 hidden items-center justify-center bg-[#10233f]/80 p-5" id="collection-confirmation-modal" role="dialog" aria-modal="true" aria-labelledby="collection-confirmation-title">
+        <div class="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl">
+            <div class="mx-auto grid size-11 place-items-center rounded-lg bg-emerald-50 text-xl text-emerald-700">✓</div>
+            <h2 class="mt-3 text-center text-lg font-bold text-[#10233f]" id="collection-confirmation-title">Confirm Payment Collection</h2>
+            <p class="mt-1 text-center text-xs text-slate-500">Are you sure you want to confirm and record this cashless settlement?</p>
+            <dl class="mt-4 divide-y divide-white rounded-lg bg-[#edf3ff] px-3 text-xs">
+                <div class="flex justify-between gap-4 py-2"><dt>Vendor</dt><dd class="text-right font-semibold text-[#10233f]">{{ $vendor->name }}<span class="block text-[10px] font-normal text-emerald-700">{{ $stall?->stall_number ?? $rental->contract_number }}</span></dd></div>
+                <div class="flex justify-between gap-4 py-2"><dt>Amount paid</dt><dd class="font-bold text-emerald-700">{{ $bill ? $currency($bill->balance) : $currency($rental->rent_amount) }}</dd></div>
+                <div class="flex justify-between gap-4 py-2"><dt>Method</dt><dd class="font-semibold text-[#10233f]" id="confirmation-method">QR Pay</dd></div>
+                <div class="flex justify-between gap-4 py-2"><dt>Collector</dt><dd class="font-semibold text-[#10233f]">{{ auth()->user()->name }}</dd></div>
+            </dl>
+            <p class="mt-3 rounded-md bg-slate-50 p-3 text-[11px] text-slate-600" id="confirmation-note">▣ Send an official payment notification to the vendor dashboard.</p>
+            <form id="confirm-collection-form" method="POST" action="{{ route('collector.collection.confirm', $vendor) }}">@csrf<input id="confirmation-payment-method" name="payment_method" type="hidden" value="QR Pay"><div class="mt-4 grid grid-cols-2 gap-2"><button class="rounded-md bg-[#e6efff] px-4 py-3 text-sm font-semibold text-slate-700" id="cancel-collection-confirmation" type="button">Cancel</button><button class="rounded-md bg-emerald-700 px-4 py-3 text-sm font-semibold text-white" id="confirm-collection" type="submit">✓ Yes, Confirm</button></div></form>
+        </div>
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const modal = document.getElementById('collection-confirmation-modal');
+            const method = document.getElementById('confirmation-method');
+            const note = document.getElementById('confirmation-note');
+            const modeLabel = document.getElementById('active-collection-mode');
+            const confirmationPaymentMethod = document.getElementById('confirmation-payment-method');
+            const titleDescription = modal?.querySelector('p');
+
+            const closeModal = () => modal?.classList.add('hidden');
+
+            let activeMode = 'QR Pay';
+            const verifyButton = document.getElementById('verify-collection');
+
+            const updateMode = (mode) => {
+                activeMode = mode;
+                method.textContent = mode;
+                confirmationPaymentMethod.value = mode;
+                modeLabel.textContent = `Active payment mode: ${mode}`;
+                verifyButton.textContent = mode === 'Cash' ? '◎ Verify & Confirm Cash Received' : '◎ Verify & Confirm Payment Received';
+                document.querySelectorAll('[data-collection-mode]').forEach((option) => {
+                    const selected = option.dataset.collectionMode === mode;
+                    option.classList.toggle('bg-slate-900', selected);
+                    option.classList.toggle('text-white', selected);
+                    option.classList.toggle('bg-slate-100', !selected);
+                    option.classList.toggle('text-slate-600', !selected);
+                });
+            };
+
+            document.querySelectorAll('[data-collection-mode]').forEach((option) => {
+                option.addEventListener('click', () => updateMode(option.dataset.collectionMode));
+            });
+
+            verifyButton?.addEventListener('click', () => {
+                    titleDescription.textContent = activeMode === 'Cash'
+                        ? 'Are you sure you want to confirm and record this cash settlement?'
+                        : 'Are you sure you want to confirm and record this cashless settlement?';
+                    note.classList.remove('hidden');
+                    modal.classList.remove('hidden');
+                    modal.classList.add('flex');
+            });
+
+            document.getElementById('cancel-collection-confirmation')?.addEventListener('click', closeModal);
+            modal?.addEventListener('click', (event) => {
+                if (event.target === modal) {
+                    closeModal();
+                }
+            });
+        });
+    </script>
 </body>
 </html>
