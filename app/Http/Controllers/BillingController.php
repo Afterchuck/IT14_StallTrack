@@ -12,8 +12,10 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class BillingController extends Controller
 {
@@ -28,7 +30,7 @@ class BillingController extends Controller
             'to' => ['nullable', 'date_format:Y-m-d'],
             'due_from' => ['nullable', 'date_format:Y-m-d'],
             'due_to' => ['nullable', 'date_format:Y-m-d'],
-            'method' => ['nullable', 'in:Cash,Bank transfer,Other,Unspecified'],
+            'method' => ['nullable', 'in:Cash,Bank transfer,Other,GCash,Maya,QR Ph,BDO,BPI,Landbank,Unspecified'],
             'receipt_status' => ['nullable', 'in:Paid,Recorded,Reversed'],
             'assignment' => ['nullable', 'in:linked,unassigned'],
             'sort' => ['nullable', 'in:due_asc,due_desc,newest,amount_desc'],
@@ -51,6 +53,7 @@ class BillingController extends Controller
                 ->orWhereHas('payments', fn ($receipts) => $receipts->whereRaw("receipt_number LIKE ? ESCAPE '!'", [$term])));
             $payments->where(fn ($receipts) => $receipts->whereRaw("vendor_name LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("receipt_number LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("reference_number LIKE ? ESCAPE '!'", [$term])
                 ->orWhereHas('vendor', fn ($vendors) => $vendors->whereRaw("name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
                 ->orWhereHas('bill', fn ($bills) => $bills->whereRaw("stall_number LIKE ? ESCAPE '!'", [$term])->orWhereRaw("contract_number LIKE ? ESCAPE '!'", [$term])));
         }
@@ -99,7 +102,7 @@ class BillingController extends Controller
             'balanceTotal' => (clone $summaryQuery)->sum('amount') - (clone $summaryQuery)->sum('paid_amount'),
             'paidTotal' => (clone $payments)->where('status', 'Paid')->whereNull('reversed_at')->sum('amount'),
             'chart' => $chart,
-            'receipts' => $receipts->with('bill')->latest('paid_at')->latest('id')
+            'receipts' => $receipts->with(['bill', 'submissionBill'])->latest('paid_at')->latest('id')
                 ->paginate(10, ['*'], 'receipts_page')->withQueryString(),
         ]);
     }
@@ -189,7 +192,8 @@ class BillingController extends Controller
         DB::transaction(function () use ($data, $bill, $request): void {
             $lockedBill = Bill::lockForUpdate()->findOrFail($bill->id);
             $payment = Payment::where('vendor_id', $lockedBill->vendor_id)->lockForUpdate()->findOrFail($data['payment_id']);
-            if ($payment->bill_id || ! in_array($payment->status, ['Paid', 'Recorded'], true)) {
+            if ($payment->bill_id || ! in_array($payment->status, ['Paid', 'Recorded'], true)
+                || ($payment->submission_bill_id && (int) $payment->submission_bill_id !== $lockedBill->id)) {
                 throw ValidationException::withMessages(['payment_id' => 'This receipt is already assigned or has been reversed.']);
             }
             $this->applyAmount($lockedBill, $payment->amount);
@@ -201,6 +205,13 @@ class BillingController extends Controller
         });
 
         return redirect()->route('bills.show', $bill)->with('success', 'Existing receipt applied. No duplicate payment was created.');
+    }
+
+    public function showProof(Payment $payment): BinaryFileResponse
+    {
+        abort_unless($payment->proof_path && Storage::disk('local')->exists($payment->proof_path), 404);
+
+        return response()->file(Storage::disk('local')->path($payment->proof_path));
     }
 
     public function reverse(Request $request, Bill $bill, Payment $payment): RedirectResponse
