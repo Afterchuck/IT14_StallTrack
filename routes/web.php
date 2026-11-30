@@ -3,6 +3,7 @@
 use App\Http\Controllers\AdminSupportController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BillingController;
+use App\Http\Controllers\CollectorController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\RentalBillingController;
 use App\Http\Controllers\VendorNotificationController;
@@ -85,6 +86,11 @@ Route::middleware(['auth', 'role:vendor', EnsureVendorApproved::class])->group(f
     Route::get('/vendor-notifications', [VendorNotificationController::class, 'index'])->name('vendor.notifications');
     Route::post('/vendor-notifications/{notification}/read', [VendorNotificationController::class, 'read'])->name('vendor.notifications.read');
     Route::get('/vendor-bills/{bill}', [VendorNotificationController::class, 'showBill'])->name('vendor.bills.show');
+});
+
+Route::middleware(['auth', 'role:collector'])->group(function () {
+    Route::get('/collector-dashboard', [CollectorController::class, 'dashboard'])->name('collector.dashboard');
+    Route::get('/collector/vendors/{vendor}', [CollectorController::class, 'vendor'])->name('collector.vendor');
 });
 
 Route::middleware('auth')->group(function () {

@@ -57,9 +57,11 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->route($user->role === 'vendor'
-            ? 'vendor.dashboard'
-            : 'dashboard');
+        return redirect()->route(match ($user->role) {
+            'vendor' => 'vendor.dashboard',
+            'collector' => 'collector.dashboard',
+            default => 'dashboard',
+        });
     }
 
     public function showRegistration(): View
