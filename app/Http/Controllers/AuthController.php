@@ -942,7 +942,16 @@ class AuthController extends Controller
             ->when($request->filled('section'), fn ($query) => $query->whereHas('vendor', fn ($vendors) => $vendors->where('market_section', $request->input('section'))))
             ->when($request->filled('from'), fn ($query) => $query->whereDate('paid_at', '>=', $request->input('from')))
             ->when($request->filled('to'), fn ($query) => $query->whereDate('paid_at', '<=', $request->input('to')))
-            ->orderBy('paid_at')->get(['amount', 'paid_at']);
+            ->orderBy('paid_at')->get(['amount', 'paid_at', 'payment_method']);
+        $dailyCollections = Payment::query()->where('status', 'Paid')->whereNull('reversed_at')
+            ->when($request->filled('section'), fn ($query) => $query->whereHas('vendor', fn ($vendors) => $vendors->where('market_section', $request->input('section'))))
+            ->orderBy('paid_at')->get(['amount', 'paid_at', 'payment_method'])
+            ->groupBy(fn (Payment $payment): string => $payment->paid_at->format('Y-m-d'))
+            ->map(fn ($dayPayments): array => [
+                'cash' => (float) $dayPayments->where('payment_method', 'Cash')->sum('amount'),
+                'digital' => (float) $dayPayments->whereIn('payment_method', ['Bank transfer', 'GCash', 'Maya'])->sum('amount'),
+                'other' => (float) $dayPayments->reject(fn (Payment $payment): bool => in_array($payment->payment_method, ['Cash', 'Bank transfer', 'GCash', 'Maya'], true))->sum('amount'),
+            ]);
         $activity = ActivityLog::with('user')
             ->when($request->filled('search'), fn ($query) => $query->where(function ($logs) use ($request): void {
                 $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($request->input('search'))).'%';
@@ -967,6 +976,9 @@ class AuthController extends Controller
                 'inactive' => $stalls->where('status', 'Inactive')->count(),
             ],
             'paidIncome' => $payments->sum('amount'),
+            'cashCollected' => $payments->where('payment_method', 'Cash')->sum('amount'),
+            'digitalCollected' => $payments->whereIn('payment_method', ['Bank transfer', 'GCash', 'Maya'])->sum('amount'),
+            'otherCollected' => $payments->reject(fn (Payment $payment): bool => in_array($payment->payment_method, ['Cash', 'Bank transfer', 'GCash', 'Maya'], true))->sum('amount'),
             'outstandingBalance' => (clone $bills)->sum('amount') - (clone $bills)->sum('paid_amount'),
             'sections' => Stall::distinct()->orderBy('market_section')->pluck('market_section'),
             'actions' => ActivityLog::distinct()->orderBy('action')->pluck('action'),
@@ -978,6 +990,7 @@ class AuthController extends Controller
             ])->values(),
             'monthlyIncome' => $payments->groupBy(fn (Payment $payment): string => $payment->paid_at->format('M Y'))
                 ->map(fn ($monthPayments): float => (float) $monthPayments->sum('amount')),
+            'dailyCollections' => $dailyCollections,
             'recentActivity' => $activity->latest()->latest('id')->paginate(10)->withQueryString(),
         ]);
     }

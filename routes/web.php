@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AdminSupportController;
+use App\Http\Controllers\AdminPaymentMethodController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\PasswordResetController;
@@ -61,6 +62,9 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/vendors/{vendor}/payments', [AuthController::class, 'storeVendorPaymentForAdmin'])->name('vendors.payments.store');
     Route::patch('/vendors/{vendor}/payments/{payment}/paid', [AuthController::class, 'markVendorPaymentAsPaid'])->name('vendors.payments.paid');
     Route::get('/payments', [BillingController::class, 'index'])->name('payments');
+    Route::get('/payments/{payment}/proof', [BillingController::class, 'showProof'])->name('payments.proof');
+    Route::get('/payment-methods', [AdminPaymentMethodController::class, 'index'])->name('payment-methods.index');
+    Route::put('/payment-methods', [AdminPaymentMethodController::class, 'update'])->name('payment-methods.update');
     Route::get('/rental-billing', [RentalBillingController::class, 'index'])->name('rental-billing');
     Route::get('/rental-billing/{rental}/preview', [RentalBillingController::class, 'preview'])->name('rental-billing.preview');
     Route::post('/rental-billing/{rental}/send', [RentalBillingController::class, 'send'])->name('rental-billing.send');
@@ -79,6 +83,11 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 Route::middleware(['auth', 'role:vendor', EnsureVendorApproved::class])->group(function () {
     Route::get('/vendor-dashboard', [AuthController::class, 'vendorDashboard'])->name('vendor.dashboard');
     Route::get('/my-stall', [AuthController::class, 'vendorStall'])->name('vendor.stall');
+    Route::get('/vendor-payments/submit', [AuthController::class, 'createVendorPayment'])->name('vendor.payment.create');
+    Route::post('/vendor-payments/submit', [AuthController::class, 'storeVendorPayment'])->name('vendor.payment.store');
+    Route::get('/vendor-payments/{payment}/submitted', [AuthController::class, 'showVendorPaymentSubmission'])->name('vendor.payment.submitted');
+    Route::get('/vendor-payments/{payment}/receipt', [AuthController::class, 'showVendorPaymentReceipt'])->name('vendor.payment.receipt');
+    Route::get('/vendor-payments/export', [AuthController::class, 'exportVendorPayments'])->name('vendor.payments.export');
     Route::get('/vendor-payments', [AuthController::class, 'vendorPayments'])->name('vendor.payments');
     Route::get('/vendor-support', [VendorSupportController::class, 'index'])->name('vendor.support');
     Route::post('/vendor-support', [VendorSupportController::class, 'store'])->name('vendor.support.store');

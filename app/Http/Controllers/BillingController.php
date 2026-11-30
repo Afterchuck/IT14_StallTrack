@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use App\Models\Bill;
 use App\Models\Payment;
 use App\Models\Rental;
+use App\Models\Stall;
 use App\Models\Vendor;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
@@ -32,6 +33,9 @@ class BillingController extends Controller
             'receipt_status' => ['nullable', 'in:Paid,Recorded,Reversed'],
             'assignment' => ['nullable', 'in:linked,unassigned'],
             'sort' => ['nullable', 'in:due_asc,due_desc,newest,amount_desc'],
+            'vendor_search' => ['nullable', 'string', 'max:100'],
+            'stall_type' => ['nullable', 'string', 'max:100'],
+            'contract_status' => ['nullable', 'in:Active,Expiring Soon,Pending Review,Inactive'],
         ]);
         if ($request->filled('due_from') && $request->filled('due_to') && $request->input('due_from') > $request->input('due_to')) {
             throw ValidationException::withMessages(['due_to' => 'The due-date end must be on or after its start.']);
@@ -92,6 +96,40 @@ class BillingController extends Controller
         };
         $query->orderBy($column, $direction)->orderBy('id');
 
+        $collectionVendorsQuery = Vendor::query()->with([
+            'rentals' => fn ($rentals) => $rentals->with('stall')->orderByDesc('id'),
+            'bills' => fn ($bills) => $bills->outstanding()->orderBy('due_date')->orderByDesc('id'),
+        ])->orderBy('name');
+        $vendorSearch = trim((string) $request->input('vendor_search', ''));
+        $collectionVendorsQuery
+            ->when($vendorSearch !== '', fn ($vendors) => $vendors->where(function ($vendors) use ($vendorSearch): void {
+                $vendors->where('name', 'like', '%'.$vendorSearch.'%')
+                    ->orWhere('email', 'like', '%'.$vendorSearch.'%')
+                    ->orWhere('contact_number', 'like', '%'.$vendorSearch.'%')
+                    ->orWhere('stall_number', 'like', '%'.$vendorSearch.'%')
+                    ->orWhereHas('rentals', fn ($rentals) => $rentals->where('contract_number', 'like', '%'.$vendorSearch.'%'));
+
+                if (preg_match('/^(?:VEN-)?(\d+)$/i', $vendorSearch, $matches) === 1) {
+                    $vendors->orWhereKey((int) $matches[1]);
+                }
+            }))
+            ->when($request->filled('stall_type'), fn ($vendors) => $vendors->whereHas('rentals', fn ($rentals) => $rentals->where('status', 'Active')
+                ->whereDate('end_date', '>=', today())->whereHas('stall', fn ($stalls) => $stalls->where('stall_type', $request->input('stall_type')))))
+            ->when($request->input('contract_status') === 'Active', fn ($vendors) => $vendors->whereHas('rentals', fn ($rentals) => $rentals->where('status', 'Active')->whereDate('end_date', '>', today()->addDays(30))))
+            ->when($request->input('contract_status') === 'Expiring Soon', fn ($vendors) => $vendors->whereHas('rentals', fn ($rentals) => $rentals->where('status', 'Active')->whereBetween('end_date', [today(), today()->addDays(30)])))
+            ->when($request->input('contract_status') === 'Pending Review', fn ($vendors) => $vendors->where(fn ($vendors) => $vendors->where('approval_status', 'Pending')
+                ->orWhereHas('rentals', fn ($rentals) => $rentals->where('status', 'Pending'))))
+            ->when($request->input('contract_status') === 'Inactive', fn ($vendors) => $vendors
+                ->whereDoesntHave('rentals', fn ($rentals) => $rentals->where('status', 'Active')->whereDate('end_date', '>=', today()))
+                ->whereDoesntHave('rentals', fn ($rentals) => $rentals->where('status', 'Pending'))
+                ->where(fn ($vendors) => $vendors->where('approval_status', '!=', 'Pending')->orWhereNull('approval_status')));
+
+        $monthStart = today()->startOfMonth();
+        $monthEnd = today()->endOfMonth();
+        $currentMonthBills = Bill::whereBetween('created_at', [$monthStart, $monthEnd]);
+        $currentMonthPayments = Payment::where('status', 'Paid')->whereNull('reversed_at')->whereBetween('paid_at', [$monthStart, $monthEnd]);
+        $overdueBills = Bill::outstanding()->whereDate('due_date', '<', today());
+
         return view('admin.payments.index', [
             'bills' => $query->paginate(10)->withQueryString(),
             'vendors' => Vendor::orderBy('name')->get(['id', 'name', 'stall_number', 'monthly_rent', 'billing_cycle']),
@@ -101,6 +139,14 @@ class BillingController extends Controller
             'chart' => $chart,
             'receipts' => $receipts->with('bill')->latest('paid_at')->latest('id')
                 ->paginate(10, ['*'], 'receipts_page')->withQueryString(),
+            'collectionVendors' => $collectionVendorsQuery->paginate(10, ['*'], 'vendors_page')->withQueryString(),
+            'stallTypes' => Stall::query()->whereNotNull('stall_type')->distinct()->orderBy('stall_type')->pluck('stall_type'),
+            'monthlyBilledTotal' => (clone $currentMonthBills)->sum('amount'),
+            'monthlyBillCount' => (clone $currentMonthBills)->count(),
+            'monthlyCashCollected' => (clone $currentMonthPayments)->where('payment_method', 'Cash')->sum('amount'),
+            'monthlyDigitalCollected' => (clone $currentMonthPayments)->whereIn('payment_method', ['Bank transfer', 'GCash', 'Maya'])->sum('amount'),
+            'monthlyOverdueBalance' => (clone $overdueBills)->sum('amount') - (clone $overdueBills)->sum('paid_amount'),
+            'overdueVendorCount' => (clone $overdueBills)->distinct('vendor_id')->count('vendor_id'),
         ]);
     }
 
