@@ -11,6 +11,7 @@ use App\Models\Stall;
 use App\Models\User;
 use App\Models\Vendor;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -19,9 +20,11 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AuthController extends Controller
 {
@@ -209,37 +212,142 @@ class AuthController extends Controller
 
     public function vendorStall(): View
     {
-        return view('vendor.stall', ['vendor' => $this->currentVendor()]);
+        $vendor = $this->currentVendor();
+        $rental = $vendor?->rentals()->with('stall')->where('status', 'Active')->orderByDesc('start_date')->first();
+        $stall = $rental?->stall ?? Stall::where('stall_number', $vendor?->stall_number)->first();
+
+        return view('vendor.stall', compact('vendor', 'rental', 'stall'));
     }
 
-    public function vendorPayments(): View
+    public function createVendorPayment(): View
     {
         $vendor = $this->currentVendor();
+        $bills = Bill::where('vendor_id', $vendor?->id ?? 0)->outstanding()->orderBy('due_date')->get();
+
+        return view('vendor.payment-create', compact('vendor', 'bills'));
+    }
+
+    public function showVendorPaymentSubmission(Payment $payment): View
+    {
+        abort_unless($payment->vendor_id === $this->currentVendor()?->id, 404);
+
+        return view('vendor.payment-submitted', compact('payment'));
+    }
+
+    public function showVendorPaymentReceipt(Payment $payment): View
+    {
+        abort_unless($payment->vendor_id === $this->currentVendor()?->id && $payment->status === 'Paid', 404);
+
+        return view('vendor.payment-receipt', ['payment' => $payment->load(['bill', 'recorder', 'submissionBill'])]);
+    }
+
+    public function vendorPayments(Request $request): View
+    {
+        $vendor = $this->currentVendor();
+        $vendorId = $vendor?->id ?? 0;
+        $nextDueBill = Bill::where('vendor_id', $vendorId)->outstanding()->orderBy('due_date')->first();
+        $latestReceipt = Payment::where('vendor_id', $vendorId)->where('status', 'Paid')->latest('paid_at')->latest('id')->first();
+        $years = Payment::where('vendor_id', $vendorId)->selectRaw('YEAR(paid_at) as payment_year')
+            ->distinct()->orderByDesc('payment_year')->pluck('payment_year')->filter()->values();
+
+        if (! $years->contains((int) now()->format('Y'))) {
+            $years->prepend((int) now()->format('Y'));
+        }
 
         return view('vendor.payments', [
             'vendor' => $vendor,
-            'totalPaid' => Payment::where('vendor_id', $vendor?->id ?? 0)->where('status', 'Paid')->sum('amount'),
-            'bills' => Bill::where('vendor_id', $vendor?->id ?? 0)
+            'currentBalance' => Bill::where('vendor_id', $vendorId)->outstanding()->get()
+                ->sum(fn (Bill $bill): float => (float) $bill->balance),
+            'totalPaid' => Payment::where('vendor_id', $vendorId)->where('status', 'Paid')->sum('amount'),
+            'latestReceipt' => $latestReceipt,
+            'nextDueBill' => $nextDueBill,
+            'years' => $years,
+            'filters' => $request->only(['search', 'year', 'month', 'status']),
+            'bills' => Bill::where('vendor_id', $vendorId)
                 ->with(['payments' => fn ($query) => $query->where('status', 'Paid')->orderBy('paid_at')->orderBy('id')])
                 ->orderByDesc('period_start')->paginate(10, ['*'], 'bills_page'),
-            'payments' => Payment::with('bill')->where('vendor_id', $vendor?->id ?? 0)
-                ->latest('paid_at')->latest('id')->paginate(10),
+            'payments' => $this->vendorPaymentQuery($request, $vendor)
+                ->latest('paid_at')->latest('id')->paginate(10)->withQueryString(),
         ]);
+    }
+
+    public function exportVendorPayments(Request $request): StreamedResponse
+    {
+        $vendor = $this->currentVendor();
+        $payments = $this->vendorPaymentQuery($request, $vendor)->with(['bill', 'submissionBill'])->orderBy('paid_at')->orderBy('id');
+
+        return response()->streamDownload(function () use ($payments): void {
+            $stream = fopen('php://output', 'w');
+
+            fputcsv($stream, ['Receipt', 'Date received', 'Period covered', 'Amount', 'Status']);
+
+            foreach ($payments->cursor() as $payment) {
+                $bill = $payment->bill ?? $payment->submissionBill;
+                $period = $bill
+                    ? $bill->period_start->format('M d, Y').' - '.$bill->period_end->format('M d, Y')
+                    : 'Not assigned to a bill';
+                fputcsv($stream, [
+                    $payment->receipt_number,
+                    $payment->paid_at->format('Y-m-d'),
+                    $period,
+                    number_format((float) $payment->amount, 2, '.', ''),
+                    $payment->status,
+                ]);
+            }
+
+            fclose($stream);
+        }, 'stalltrack-payment-statement.csv', ['Content-Type' => 'text/csv']);
     }
 
     public function storeVendorPayment(Request $request): RedirectResponse
     {
-        $request->merge(['vendor_name' => $request->user()->name]);
-
         $validated = $request->validate([
-            'vendor_name' => ['required', 'string', 'max:255'],
-            'amount' => ['required', 'numeric', 'min:0.01'],
-            'paid_at' => ['required', 'date'],
+            'bill_id' => ['required', 'integer'],
+            'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
+            'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'payment_method' => ['required', 'in:GCash,Maya'],
+            'reference_number' => ['required', 'string', 'max:100'],
+            'proof' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'confirmed' => ['accepted'],
         ]);
 
-        $payment = Payment::create([...$validated, 'vendor_id' => $this->currentVendor()?->id]);
+        $vendor = $this->currentVendor();
+        abort_unless($vendor, 403);
 
-        return redirect()->route('vendor.dashboard')->with('success', 'Payment submitted successfully. Receipt '.$payment->receipt_number.' was generated automatically.');
+        $proofPath = isset($validated['proof'])
+            ? $validated['proof']->store('vendor-payment-proofs/'.$vendor->id, 'local')
+            : null;
+
+        try {
+            $payment = DB::transaction(function () use ($validated, $vendor, $proofPath): Payment {
+                $bill = Bill::where('vendor_id', $vendor->id)->outstanding()->lockForUpdate()->findOrFail($validated['bill_id']);
+
+                if (Bill::cents((string) $validated['amount']) > Bill::cents($bill->balance)) {
+                    throw ValidationException::withMessages(['amount' => 'The submitted amount cannot be more than the bill balance.']);
+                }
+
+                return Payment::create([
+                    'vendor_id' => $vendor->id,
+                    'vendor_name' => $vendor->name,
+                    'amount' => Bill::decimal(Bill::cents((string) $validated['amount'])),
+                    'paid_at' => $validated['paid_at'],
+                    'payment_method' => $validated['payment_method'],
+                    'reference_number' => $validated['reference_number'],
+                    'proof_path' => $proofPath,
+                    'submission_bill_id' => $bill->id,
+                    'status' => 'Recorded',
+                    'notes' => 'Vendor submitted this payment for Market Administration review.',
+                ]);
+            });
+        } catch (\Throwable $exception) {
+            if ($proofPath) {
+                Storage::disk('local')->delete($proofPath);
+            }
+
+            throw $exception;
+        }
+
+        return redirect()->route('vendor.payment.submitted', $payment);
     }
 
     public function createVendor(): View
@@ -1105,6 +1213,29 @@ class AuthController extends Controller
 
         return $query->when($request->filled('pinned'), fn ($posts) => $posts->where('is_pinned', $request->boolean('pinned')))
             ->latest()->latest('id')->paginate(10)->withQueryString();
+    }
+
+    private function vendorPaymentQuery(Request $request, ?Vendor $vendor): Builder
+    {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'month' => ['nullable', 'integer', 'between:1,12'],
+            'status' => ['nullable', 'in:Paid,Recorded,Reversed'],
+        ]);
+
+        return Payment::with(['bill', 'submissionBill'])->where('vendor_id', $vendor?->id ?? 0)
+            ->when($filters['search'] ?? null, function (Builder $query, string $search): void {
+                $query->where(function (Builder $payments) use ($search): void {
+                    $payments->where('receipt_number', 'like', '%'.$search.'%')
+                        ->orWhere('reference_number', 'like', '%'.$search.'%')
+                        ->orWhereHas('bill', fn (Builder $bills): Builder => $bills->where('period_start', 'like', '%'.$search.'%')
+                            ->orWhere('period_end', 'like', '%'.$search.'%'));
+                });
+            })
+            ->when($filters['year'] ?? null, fn (Builder $query, int|string $year): Builder => $query->whereYear('paid_at', (int) $year))
+            ->when($filters['month'] ?? null, fn (Builder $query, int|string $month): Builder => $query->whereMonth('paid_at', (int) $month))
+            ->when($filters['status'] ?? null, fn (Builder $query, string $status): Builder => $query->where('status', $status));
     }
 
     private function currentVendor(): ?Vendor

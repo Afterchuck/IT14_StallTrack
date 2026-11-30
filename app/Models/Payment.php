@@ -22,7 +22,8 @@ class Payment extends Model
 
     protected $fillable = [
         'vendor_id', 'vendor_name', 'amount', 'paid_at', 'receipt_number', 'status',
-        'bill_id', 'payment_method', 'notes', 'recorded_by', 'reversed_by', 'reversed_at', 'reversal_reason',
+        'bill_id', 'submission_bill_id', 'payment_method', 'reference_number', 'proof_path', 'notes',
+        'recorded_by', 'reversed_by', 'reversed_at', 'reversal_reason',
     ];
 
     protected function casts(): array
@@ -33,6 +34,11 @@ class Payment extends Model
     public function bill(): BelongsTo
     {
         return $this->belongsTo(Bill::class);
+    }
+
+    public function submissionBill(): BelongsTo
+    {
+        return $this->belongsTo(Bill::class, 'submission_bill_id');
     }
 
     public function recorder(): BelongsTo
