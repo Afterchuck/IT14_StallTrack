@@ -19,6 +19,7 @@ class DatabaseSeeder extends Seeder
             throw new \RuntimeException('Demo data seeding is disabled outside local/testing.');
         }
         $this->call(AdminSeeder::class);
+        $this->call(CollectorSeeder::class);
         $this->call(VendorSeeder::class);
         $this->call(StallSeeder::class);
 

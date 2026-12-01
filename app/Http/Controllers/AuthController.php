@@ -25,6 +25,29 @@ use Illuminate\View\View;
 
 class AuthController extends Controller
 {
+    public function showCollectorLogin(): View
+    {
+        return view('auth.collector-login');
+    }
+
+    public function collectorLogin(Request $request): RedirectResponse
+    {
+        $credentials = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+            'password' => ['required', 'string', 'max:1024'],
+        ]);
+
+        if (! Auth::attempt([...$credentials, 'role' => 'collector'], $request->boolean('remember'))) {
+            return back()->withErrors([
+                'email' => 'These credentials do not belong to an active collector account.',
+            ])->onlyInput('email');
+        }
+
+        $request->session()->regenerate();
+
+        return redirect()->route('collector.dashboard');
+    }
+
     public function showLogin(): View
     {
         return view('auth.login');
@@ -57,9 +80,11 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->route($user->role === 'vendor'
-            ? 'vendor.dashboard'
-            : 'dashboard');
+        return redirect()->route(match ($user->role) {
+            'vendor' => 'vendor.dashboard',
+            'collector' => 'collector.dashboard',
+            default => 'dashboard',
+        });
     }
 
     public function showRegistration(): View

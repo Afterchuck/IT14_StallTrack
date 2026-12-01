@@ -9,7 +9,12 @@
                     <span class="text-xs {{ $notification->read_at ? 'text-slate-500' : 'font-semibold text-emerald-700' }}">{{ $notification->read_at ? 'Read' : 'Unread' }} · {{ $notification->created_at->format('M d, Y H:i') }} UTC</span>
                 </div>
                 <p class="mt-2">Stall {{ $notification->data['stall_number'] }} · {{ $notification->data['period'] }}</p>
-                <p class="mt-2 font-semibold">Amount to pay when sent: ₱{{ number_format((float) $notification->data['balance'], 2) }} · Due {{ $notification->data['due_date'] }}</p>
+                @if (($notification->data['kind'] ?? null) === 'collection_recorded')
+                    <p class="mt-2 font-semibold text-emerald-700">Payment received: ₱{{ number_format((float) $notification->data['amount_paid'], 2) }} via {{ $notification->data['method'] }}</p>
+                    <p class="mt-1 text-sm text-slate-500">Remaining balance: ₱{{ number_format((float) $notification->data['balance'], 2) }}</p>
+                @else
+                    <p class="mt-2 font-semibold">Amount to pay when sent: ₱{{ number_format((float) $notification->data['balance'], 2) }} · Due {{ $notification->data['due_date'] }}</p>
+                @endif
                 <form method="POST" action="{{ route('vendor.notifications.read', $notification->id) }}" class="mt-4">
                     @csrf
                     <button type="submit" class="rounded-md bg-[#087e69] px-4 py-2 text-sm font-semibold text-white">Open bill{{ $notification->read_at ? '' : ' & mark as read' }}</button>
