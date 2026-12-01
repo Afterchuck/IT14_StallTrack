@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\Announcement;
 use App\Models\Bill;
 use App\Models\Payment;
+use App\Models\PaymentChannel;
 use App\Models\Rental;
 use App\Models\Stall;
 use App\Models\User;
@@ -21,6 +22,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -86,6 +88,7 @@ class AuthController extends Controller
                     $fail('The password must be no more than 72 bytes.');
                 }
             }],
+            'password_confirmation' => ['required', 'string'],
             'terms' => ['accepted'],
         ], [
             'mobile_number.digits' => 'Enter the 10 digits after +63.',
@@ -223,8 +226,14 @@ class AuthController extends Controller
     {
         $vendor = $this->currentVendor();
         $bills = Bill::where('vendor_id', $vendor?->id ?? 0)->outstanding()->orderBy('due_date')->get();
+        $paymentChannels = PaymentChannel::query()
+            ->where('is_enabled', true)
+            ->whereNotNull('qr_path')
+            ->orderByDesc('is_default')
+            ->orderBy('provider')
+            ->get();
 
-        return view('vendor.payment-create', compact('vendor', 'bills'));
+        return view('vendor.payment-create', compact('vendor', 'bills', 'paymentChannels'));
     }
 
     public function showVendorPaymentSubmission(Payment $payment): View
@@ -247,7 +256,10 @@ class AuthController extends Controller
         $vendorId = $vendor?->id ?? 0;
         $nextDueBill = Bill::where('vendor_id', $vendorId)->outstanding()->orderBy('due_date')->first();
         $latestReceipt = Payment::where('vendor_id', $vendorId)->where('status', 'Paid')->latest('paid_at')->latest('id')->first();
-        $years = Payment::where('vendor_id', $vendorId)->selectRaw('YEAR(paid_at) as payment_year')
+        $paymentYearExpression = DB::connection()->getDriverName() === 'sqlite'
+            ? "CAST(strftime('%Y', paid_at) AS INTEGER)"
+            : 'YEAR(paid_at)';
+        $years = Payment::where('vendor_id', $vendorId)->selectRaw($paymentYearExpression.' as payment_year')
             ->distinct()->orderByDesc('payment_year')->pluck('payment_year')->filter()->values();
 
         if (! $years->contains((int) now()->format('Y'))) {
@@ -301,12 +313,18 @@ class AuthController extends Controller
 
     public function storeVendorPayment(Request $request): RedirectResponse
     {
+        $paymentChannels = PaymentChannel::query()
+            ->where('is_enabled', true)
+            ->whereNotNull('qr_path')
+            ->get();
+        $eWalletProviders = $paymentChannels->pluck('provider')->all();
+
         $validated = $request->validate([
             'bill_id' => ['required', 'integer'],
             'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
-            'payment_method' => ['required', 'in:GCash,Maya'],
-            'reference_number' => ['required', 'string', 'max:100'],
+            'payment_method' => ['required', 'string', Rule::in(['Cash', ...$eWalletProviders])],
+            'reference_number' => [Rule::requiredIf(fn (): bool => in_array($request->input('payment_method'), $eWalletProviders, true)), 'nullable', 'string', 'max:100'],
             'proof' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
             'confirmed' => ['accepted'],
         ]);
@@ -332,11 +350,13 @@ class AuthController extends Controller
                     'amount' => Bill::decimal(Bill::cents((string) $validated['amount'])),
                     'paid_at' => $validated['paid_at'],
                     'payment_method' => $validated['payment_method'],
-                    'reference_number' => $validated['reference_number'],
+                    'reference_number' => $validated['reference_number'] ?? null,
                     'proof_path' => $proofPath,
                     'submission_bill_id' => $bill->id,
                     'status' => 'Recorded',
-                    'notes' => 'Vendor submitted this payment for Market Administration review.',
+                    'notes' => $validated['payment_method'] === 'Cash'
+                        ? 'Vendor will pay cash to Market Administration for confirmation.'
+                        : 'Vendor submitted this e-wallet payment for Market Administration review.',
                 ]);
             });
         } catch (\Throwable $exception) {

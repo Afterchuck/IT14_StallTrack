@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\Vendor;
+use App\Notifications\SupportMessageReceived;
 use App\Notifications\SupportRequestSubmitted;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,7 +19,7 @@ class VendorSupportController extends Controller
 
         return view('vendor.support', [
             'supportRequests' => $vendor
-                ? $vendor->supportRequests()->latest()->paginate(10)
+                ? $vendor->supportRequests()->with('messages.sender')->latest()->paginate(10)
                 : collect(),
         ]);
     }
@@ -34,9 +35,15 @@ class VendorSupportController extends Controller
             'message' => ['required', 'string', 'max:5000'],
         ]);
 
-        DB::transaction(function () use ($vendor, $validated): void {
+        DB::transaction(function () use ($request, $vendor, $validated): void {
             $supportRequest = $vendor->supportRequests()->create($validated);
             $supportRequest->setRelation('vendor', $vendor);
+            $supportRequest->messages()->create([
+                'user_id' => $request->user()->id,
+                'sender_name' => $request->user()->name,
+                'sender_role' => 'vendor',
+                'body' => $validated['message'],
+            ]);
 
             foreach (User::where('role', 'admin')->lazyById() as $admin) {
                 $admin->notify(new SupportRequestSubmitted($supportRequest));
@@ -44,5 +51,34 @@ class VendorSupportController extends Controller
         });
 
         return redirect()->route('vendor.support')->with('success', 'Your support request has been sent to Market Administration.');
+    }
+
+    public function reply(Request $request, int $supportRequest): RedirectResponse
+    {
+        $vendor = Vendor::forUser($request->user());
+        abort_unless($vendor, 404);
+
+        $conversation = $vendor->supportRequests()->findOrFail($supportRequest);
+        $validated = $request->validate([
+            'message' => ['required', 'string', 'max:5000'],
+        ]);
+
+        DB::transaction(function () use ($conversation, $request, $validated): void {
+            $message = $conversation->messages()->create([
+                'user_id' => $request->user()->id,
+                'sender_name' => $request->user()->name,
+                'sender_role' => 'vendor',
+                'body' => $validated['message'],
+            ]);
+
+            $conversation->update(['status' => 'Open']);
+            $conversation->load('vendor');
+
+            foreach (User::where('role', 'admin')->lazyById() as $admin) {
+                $admin->notify(new SupportMessageReceived($conversation, $message));
+            }
+        });
+
+        return redirect()->route('vendor.support')->with('success', 'Your message has been sent to Market Administration.');
     }
 }

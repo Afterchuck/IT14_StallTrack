@@ -17,15 +17,13 @@
                 <span><strong class="block text-base font-bold tracking-tight">StallTrack</strong><small class="mt-0.5 block text-[9px] font-medium uppercase tracking-[.12em] text-slate-400">Vendor Portal</small></span>
             </a>
 
-            <div class="px-4 pt-5"><a class="flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#171717] px-3 py-3 text-xs font-semibold text-white no-underline hover:bg-black" href="{{ route('vendor.payment.create') }}"><svg class="size-4 fill-none stroke-current stroke-[2]" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Record payment</a></div>
-
             <nav class="grid gap-1 px-4 py-5" aria-label="Vendor navigation">
                 @foreach ([
                     ['overview', 'Overview', route('vendor.dashboard'), 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
                     ['stall', 'My stall', route('vendor.stall'), 'M6 3h9l3 3v15H6zM15 3v4h4M9 12h6M9 16h6'],
                     ['payments', 'Payments', route('vendor.payments'), 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h4'],
                     ['notifications', 'Notices', route('vendor.notifications'), 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4'],
-                    ['support', 'Help & support', route('vendor.support'), 'M12 21a9 9 0 1 0-9-9 9 9 0 0 0 9 9ZM9.5 9a2.5 2.5 0 1 1 4.25 1.79c-.85.77-1.75 1.2-1.75 2.71M12 17h.01'],
+                    ['support', 'Help & Support', route('vendor.support'), 'M8 10h8M8 14h5m7 5-4.5-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-1 2Z'],
                 ] as [$key, $label, $url, $icon])
                     <a @class([
                         'flex items-center gap-3 rounded-md px-3 py-3 text-sm font-medium text-slate-600 no-underline transition',
@@ -86,9 +84,7 @@
                             Lease {{ $headerVendor?->status ?: 'pending' }}
                         @endif
                     </span>
-                    <a href="{{ route('vendor.payment.create') }}" class="rounded-md border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-800 no-underline hover:bg-slate-50">
-                        Record payment
-                    </a>
+                    <span class="text-xs text-slate-500">Notifications, {{ $unreadNotificationCount }} unread</span>
                 </div>
             </header>
 
@@ -98,7 +94,7 @@
             </form>
 
             <nav class="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2 md:hidden" aria-label="Mobile vendor navigation">
-                @foreach ([['overview', 'Overview', route('vendor.dashboard')], ['stall', 'My stall', route('vendor.stall')], ['payments', 'Payments', route('vendor.payments')], ['notifications', 'Notices', route('vendor.notifications')], ['support', 'Help & support', route('vendor.support')]] as [$key, $label, $url])
+                @foreach ([['overview', 'Overview', route('vendor.dashboard')], ['stall', 'My stall', route('vendor.stall')], ['payments', 'Payments', route('vendor.payments')], ['notifications', 'Notices', route('vendor.notifications')], ['support', 'Help & Support', route('vendor.support')]] as [$key, $label, $url])
                     <a @class([
                         'flex min-h-11 shrink-0 items-center rounded-md px-3 py-2 text-xs font-semibold text-slate-600 no-underline transition',
                         'bg-[#087e69] text-white' => $active === $key,

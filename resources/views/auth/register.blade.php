@@ -31,8 +31,8 @@
         </p>
 
         @if ($errors->any())
-            <div class="rounded border border-[#f0caca] bg-[#fff5f5] px-3 py-2.5 text-[13px] text-[#a03333]">
-                Please check the details and try again.
+            <div class="rounded border border-[#f0caca] bg-[#fff5f5] px-3 py-2.5 text-[13px] text-[#a03333]" role="alert">
+                Please correct the highlighted fields and try again.
             </div>
         @endif
 
@@ -49,7 +49,10 @@
                         <label class="text-xs font-bold text-[#455269]" for="{{ $id }}">
                             {{ $label }}
                         </label>
-                        <input class="h-11 w-full rounded-[5px] border border-[#dfe7f3] bg-[#f2f6fe] px-3 text-sm text-[#172033] outline-none focus:border-[#007d5a] focus:bg-white focus:ring-3 focus:ring-[#007d5a]/12" id="{{ $id }}" name="{{ $id }}" value="{{ old($id) }}" placeholder="{{ $placeholder }}" required @if ($id === 'first_name') autofocus @endif>
+                        <input class="h-11 w-full rounded-[5px] border @error($id) border-[#a03333] @else border-[#dfe7f3] @enderror bg-[#f2f6fe] px-3 text-sm text-[#172033] outline-none focus:border-[#007d5a] focus:bg-white focus:ring-3 focus:ring-[#007d5a]/12" id="{{ $id }}" name="{{ $id }}" value="{{ old($id) }}" placeholder="{{ $placeholder }}" required @if ($id === 'first_name') autofocus @endif aria-invalid="@error($id) true @else false @enderror" aria-describedby="@error($id) {{ $id }}-error @enderror">
+                        @error($id)
+                            <p class="text-xs text-[#a03333]" id="{{ $id }}-error" role="alert">{{ $message }}</p>
+                        @enderror
                     </div>
                 @endforeach
             </div>
@@ -67,13 +70,15 @@
                         @if ($id === 'password' || $id === 'password_confirmation')
                             <div class="relative">
                                 <input
-                                    class="h-11 w-full rounded-[5px] border border-[#dfe7f3] bg-[#f2f6fe] px-3 pr-12 text-sm text-[#172033] outline-none focus:border-[#007d5a] focus:bg-white focus:ring-3 focus:ring-[#007d5a]/12"
+                                    class="h-11 w-full rounded-[5px] border @error($id) border-[#a03333] @else border-[#dfe7f3] @enderror bg-[#f2f6fe] px-3 pr-12 text-sm text-[#172033] outline-none focus:border-[#007d5a] focus:bg-white focus:ring-3 focus:ring-[#007d5a]/12"
                                     id="{{ $id }}"
                                     name="{{ $id }}"
                                     type="password"
                                     value=""
                                     placeholder="{{ $placeholder }}"
                                     required
+                                    aria-invalid="@error($id) true @else false @enderror"
+                                    aria-describedby="@error($id) {{ $id }}-error @enderror"
                                 >
                                 <button
                                     type="button"
@@ -86,7 +91,7 @@
                                 </button>
                             </div>
                         @elseif ($id === 'mobile_number')
-                            <div class="flex h-11 items-center rounded-[5px] border border-[#dfe7f3] bg-[#f2f6fe] px-3 text-sm text-[#172033] focus-within:border-[#007d5a] focus-within:bg-white focus-within:ring-3 focus-within:ring-[#007d5a]/12">
+                            <div class="flex h-11 items-center rounded-[5px] border @error($id) border-[#a03333] @else border-[#dfe7f3] @enderror bg-[#f2f6fe] px-3 text-sm text-[#172033] focus-within:border-[#007d5a] focus-within:bg-white focus-within:ring-3 focus-within:ring-[#007d5a]/12">
                                 <span class="mr-2 border-r border-[#dfe7f3] pr-2 text-[#687587]">+63</span>
                                 <input
                                     class="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-[#172033] outline-none"
@@ -100,25 +105,29 @@
                                     placeholder="{{ $placeholder }}"
                                     title="Enter 10 digits after +63"
                                     required
+                                    aria-invalid="@error($id) true @else false @enderror"
+                                    aria-describedby="@error($id) {{ $id }}-error @enderror"
                                 >
                             </div>
                         @else
                             <input
-                                class="h-11 w-full rounded-[5px] border border-[#dfe7f3] bg-[#f2f6fe] px-3 text-sm text-[#172033] outline-none focus:border-[#007d5a] focus:bg-white focus:ring-3 focus:ring-[#007d5a]/12"
+                                class="h-11 w-full rounded-[5px] border @error($id) border-[#a03333] @else border-[#dfe7f3] @enderror bg-[#f2f6fe] px-3 text-sm text-[#172033] outline-none focus:border-[#007d5a] focus:bg-white focus:ring-3 focus:ring-[#007d5a]/12"
                                 id="{{ $id }}"
                                 name="{{ $id }}"
                                 type="{{ $type }}"
                                 value="{{ old($id) }}"
                                 placeholder="{{ $placeholder }}"
                                 required
+                                aria-invalid="@error($id) true @else false @enderror"
+                                aria-describedby="@error($id) {{ $id }}-error @enderror"
                             >
                         @endif
                         @if ($id === 'mobile_number')
                             <p class="text-xs text-[#687587]">Enter 10 digits after +63.</p>
-                            @error('mobile_number')
-                                <p class="text-xs text-[#a03333]" role="alert">{{ $message }}</p>
-                            @enderror
                         @endif
+                        @error($id)
+                            <p class="text-xs text-[#a03333]" id="{{ $id }}-error" role="alert">{{ $message }}</p>
+                        @enderror
                     </div>
             @endforeach
 
@@ -133,6 +142,9 @@
                     Privacy Policy
                 </a>
             </label>
+            @error('terms')
+                <p class="-mt-2 text-xs text-[#a03333]" role="alert">{{ $message }}</p>
+            @enderror
 
             <button class="min-h-[46px] w-full cursor-pointer rounded-[5px] border-0 bg-[#007d5a] text-[13px] font-bold text-white transition hover:bg-[#006548]" type="submit">
                 Create Account

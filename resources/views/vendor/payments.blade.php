@@ -6,7 +6,7 @@
                 <h1 class="m-0 text-3xl font-bold tracking-tight text-slate-900">Billing &amp; Payment History</h1>
                 <p class="mb-0 mt-2 max-w-3xl text-sm text-slate-500">Official ledger of market treasury payments, receipts, and current bill balances.</p>
             </div>
-            <a class="shrink-0 rounded-md bg-emerald-800 px-4 py-2.5 text-xs font-semibold text-white no-underline hover:bg-emerald-900" href="{{ route('vendor.payment.create') }}">Submit payment</a>
+            <a class="shrink-0 rounded-md bg-emerald-800 px-4 py-2.5 text-xs font-semibold text-white no-underline hover:bg-emerald-900" href="{{ route('vendor.payment.create') }}">Record payment</a>
         </section>
 
         @if (session('success'))<div class="mb-5 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">{{ session('success') }}</div>@endif

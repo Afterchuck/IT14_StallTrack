@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AdminPaymentMethodController;
 use App\Http\Controllers\AdminSupportController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BillingController;
@@ -62,6 +63,8 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::patch('/vendors/{vendor}/payments/{payment}/paid', [AuthController::class, 'markVendorPaymentAsPaid'])->name('vendors.payments.paid');
     Route::get('/payments', [BillingController::class, 'index'])->name('payments');
     Route::get('/payments/{payment}/proof', [BillingController::class, 'showProof'])->name('payments.proof');
+    Route::get('/payment-methods', [AdminPaymentMethodController::class, 'index'])->name('payment-methods.index');
+    Route::put('/payment-methods', [AdminPaymentMethodController::class, 'update'])->name('payment-methods.update');
     Route::get('/rental-billing', [RentalBillingController::class, 'index'])->name('rental-billing');
     Route::get('/rental-billing/{rental}/preview', [RentalBillingController::class, 'preview'])->name('rental-billing.preview');
     Route::post('/rental-billing/{rental}/send', [RentalBillingController::class, 'send'])->name('rental-billing.send');
@@ -88,6 +91,7 @@ Route::middleware(['auth', 'role:vendor', EnsureVendorApproved::class])->group(f
     Route::get('/vendor-payments', [AuthController::class, 'vendorPayments'])->name('vendor.payments');
     Route::get('/vendor-support', [VendorSupportController::class, 'index'])->name('vendor.support');
     Route::post('/vendor-support', [VendorSupportController::class, 'store'])->name('vendor.support.store');
+    Route::post('/vendor-support/{supportRequest}/messages', [VendorSupportController::class, 'reply'])->name('vendor.support.reply');
     Route::get('/vendor-notifications', [VendorNotificationController::class, 'index'])->name('vendor.notifications');
     Route::post('/vendor-notifications/{notification}/read', [VendorNotificationController::class, 'read'])->name('vendor.notifications.read');
     Route::get('/vendor-bills/{bill}', [VendorNotificationController::class, 'showBill'])->name('vendor.bills.show');

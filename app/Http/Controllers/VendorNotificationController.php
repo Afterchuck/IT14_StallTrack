@@ -26,6 +26,14 @@ class VendorNotificationController extends Controller
         $vendor = Vendor::forUser($request->user());
         abort_unless($vendor, 404);
         $notice = $vendor->notifications()->findOrFail($notification);
+
+        if (isset($notice->data['support_request_id'])) {
+            $vendor->supportRequests()->findOrFail($notice->data['support_request_id']);
+            $notice->markAsRead();
+
+            return redirect()->route('vendor.support');
+        }
+
         $bill = $vendor->bills()->findOrFail($notice->data['bill_id']);
         $notice->markAsRead();
 
