@@ -13,7 +13,7 @@ class VendorSupportTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_submission_notifies_admins_and_admin_reply_reaches_the_vendor(): void
+    public function test_vendor_and_admin_can_exchange_messages_in_a_private_support_conversation(): void
     {
         $admins = User::factory()->count(2)->create(['role' => 'admin']);
         $user = User::factory()->create(['role' => 'vendor']);
@@ -26,6 +26,7 @@ class VendorSupportTest extends TestCase
         $supportRequest = SupportRequest::firstOrFail();
         $this->assertSame('Open', $supportRequest->status);
         $this->assertNull($supportRequest->admin_reply);
+        $this->assertSame('<script>message</script>', $supportRequest->messages()->sole()->body);
         $this->assertSame(0, $user->notifications()->count());
         foreach ($admins as $admin) {
             $this->assertSame(1, $admin->unreadNotifications()->count());
@@ -45,13 +46,26 @@ class VendorSupportTest extends TestCase
             ->assertSee('Notifications, 0 unread')->assertSee('<script>message</script>')
             ->assertDontSee('<script>message</script>', false);
         $this->patch(route('admin.support.update', $supportRequest), [
-            'admin_reply' => '<script>reply</script>', 'status' => 'Resolved',
+            'message' => '<script>reply</script>', 'status' => 'Resolved',
             'subject' => 'Tampered subject',
         ])->assertSessionHasNoErrors()->assertRedirect(route('admin.support.show', $supportRequest));
         $this->assertNotNull($supportRequest->fresh()->replied_at);
         $this->assertSame('<script>subject</script>', $supportRequest->fresh()->subject);
+        $this->assertSame('<script>reply</script>', $supportRequest->messages()->latest()->firstOrFail()->body);
+        $this->assertSame(1, $supportRequest->vendor->notifications()->count());
+        $vendorNotification = $supportRequest->vendor->notifications()->sole();
+        $this->actingAs($user)->post(route('vendor.notifications.read', $vendorNotification))
+            ->assertRedirect(route('vendor.support'));
+        $this->assertNotNull($vendorNotification->fresh()->read_at);
         $this->actingAs($user)->get(route('vendor.support'))->assertSee('Resolved')
             ->assertSee('<script>reply</script>')->assertDontSee('<script>reply</script>', false);
+
+        $this->post(route('vendor.support.reply', $supportRequest), [
+            'message' => 'Thank you. I have one follow-up question.',
+        ])->assertSessionHasNoErrors()->assertRedirect(route('vendor.support'));
+        $this->assertSame('Open', $supportRequest->fresh()->status);
+        $this->assertSame('Thank you. I have one follow-up question.', $supportRequest->messages()->latest()->firstOrFail()->body);
+        $this->assertSame(1, $admin->unreadNotifications()->count());
     }
 
     public function test_support_admin_routes_require_admin_and_notification_ownership(): void
@@ -82,10 +96,10 @@ class VendorSupportTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'admin']))
             ->get(route('admin.notifications'))->assertSee('Older request')->assertSee('No support notifications yet.');
         $this->patch(route('admin.support.update', $supportRequest), [])
-            ->assertSessionHasErrors(['admin_reply', 'status']);
+            ->assertSessionHasErrors(['message', 'status']);
         $this->patch(route('admin.support.update', $supportRequest), [
-            'admin_reply' => str_repeat('x', 5001), 'status' => 'Invalid',
-        ])->assertSessionHasErrors(['admin_reply', 'status']);
+            'message' => str_repeat('x', 5001), 'status' => 'Invalid',
+        ])->assertSessionHasErrors(['message', 'status']);
         $this->assertNull($supportRequest->fresh()->admin_reply);
         $this->assertSame('Open', $supportRequest->fresh()->status);
         $this->get(route('admin.support.show', 999999))->assertNotFound();
@@ -138,6 +152,9 @@ class VendorSupportTest extends TestCase
         $this->actingAs($otherUser)->get(route('vendor.support'))
             ->assertOk()
             ->assertDontSee('Private request');
+        $this->post(route('vendor.support.reply', $owner->supportRequests()->sole()), [
+            'message' => 'Attempted reply',
+        ])->assertNotFound();
     }
 
     public function test_guests_cannot_access_vendor_support(): void
