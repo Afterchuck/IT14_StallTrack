@@ -73,7 +73,7 @@
                             <div class="mb-2 grid aspect-square place-items-center overflow-hidden rounded-md border border-slate-200 bg-white">
                                 <img
                                     class="{{ $channel->qr_path ? '' : 'hidden' }} h-full w-full object-contain"
-                                    src="{{ $channel->qrUrl() ?? '' }}"
+                                    src="{{ $channel->qr_path ? Storage::disk('public')->url($channel->qr_path) : '' }}"
                                     alt="{{ $provider }} receiving QR code"
                                     data-qr-preview="{{ $provider }}"
                                 >
