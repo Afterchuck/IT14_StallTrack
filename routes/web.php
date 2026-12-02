@@ -104,6 +104,7 @@ Route::middleware(['auth', 'role:vendor', EnsureVendorApproved::class])->group(f
 
 Route::middleware(['auth', 'role:collector'])->group(function () {
     Route::get('/collector-dashboard', [CollectorController::class, 'dashboard'])->name('collector.dashboard');
+    Route::get('/collector-notifications', [CollectorController::class, 'notifications'])->name('collector.notifications');
     Route::get('/collector/vendors/{vendor}', [CollectorController::class, 'vendor'])->name('collector.vendor');
     Route::post('/collector/vendors/{vendor}/collection', [CollectorController::class, 'confirmCollection'])->name('collector.collection.confirm');
 });

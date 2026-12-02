@@ -14,6 +14,17 @@
         <div class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-4 px-5 py-4 lg:px-8">
             <a class="mr-auto text-lg font-bold tracking-tight text-[#10233f] no-underline" href="{{ route('collector.dashboard') }}">Stall<span class="text-emerald-600">Track</span></a>
             <span class="hidden text-xs text-slate-500 sm:inline">Collector workspace</span>
+            <div class="relative" id="collector-notification-menu">
+            <button class="relative grid size-9 cursor-pointer place-items-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50" id="collector-notification-toggle" type="button" aria-label="Notifications, {{ $unreadNotificationCount }} unread" aria-expanded="false" aria-controls="collector-notification-dropdown">
+                <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-3-3-9M10 21h4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                @if ($unreadNotificationCount > 0)<span class="absolute -top-1 -right-1 min-w-4 rounded-full bg-emerald-700 px-1 text-center text-[9px] font-bold leading-4 text-white">{{ $unreadNotificationCount }}</span>@endif
+            </button>
+            <div class="absolute top-[calc(100%+10px)] right-0 z-50 hidden w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl" id="collector-notification-dropdown">
+                <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3"><strong class="text-sm text-[#10233f]">Notifications</strong><span class="text-[10px] text-slate-500">{{ $unreadNotificationCount }} unread</span></div>
+                <div class="max-h-80 overflow-y-auto">@forelse ($notifications as $notification)<article class="border-b border-slate-100 px-4 py-3 {{ $notification->read_at ? '' : 'bg-emerald-50/60' }}"><div class="flex items-start justify-between gap-3"><strong class="text-xs text-[#10233f]">{{ $notification->data['title'] ?? 'New notification' }}</strong><span class="shrink-0 text-[9px] text-slate-400">{{ $notification->created_at->format('M d') }}</span></div><p class="mt-1 text-[11px] text-slate-500">Stall {{ $notification->data['stall_number'] ?? '—' }} · {{ $notification->data['period'] ?? 'Collection update' }}</p></article>@empty<p class="px-4 py-6 text-center text-xs text-slate-500">No notifications yet.</p>@endforelse</div>
+                <a class="block border-t border-slate-200 px-4 py-3 text-center text-xs font-semibold text-emerald-700 no-underline hover:bg-emerald-50" href="{{ route('collector.notifications') }}">View all notifications</a>
+            </div>
+            </div>
             <form method="POST" action="{{ route('logout') }}">@csrf<button class="rounded-md bg-[#087e69] px-3 py-2 text-xs font-semibold text-white" type="submit">Log out</button></form>
         </div>
     </header>
@@ -23,17 +34,6 @@
             <div><p class="mb-1 text-[11px] font-bold uppercase tracking-[.14em] text-emerald-700">Field collections</p><h1 class="text-3xl font-bold tracking-tight text-[#10233f]">Collector · Collections Dashboard</h1><p class="mt-1 text-sm text-slate-500">Live collection data from assigned rentals and recorded payments.</p></div>
             <p class="text-xs text-slate-500">{{ today()->format('M d, Y') }}</p>
         </div>
-
-        @if ($notifications->isNotEmpty())
-            <section class="mb-5 rounded-xl border border-emerald-100 bg-emerald-50 p-5" aria-labelledby="collector-notifications-heading">
-                <div class="mb-3 flex items-center justify-between gap-3"><h2 class="font-bold text-emerald-900" id="collector-notifications-heading">Collector notifications</h2><span class="text-xs text-emerald-700">{{ $notifications->count() }} recent</span></div>
-                <div class="grid gap-3 md:grid-cols-2">
-                    @foreach ($notifications as $notification)
-                        <article class="rounded-lg border border-emerald-100 bg-white p-4"><div class="flex items-center justify-between gap-3"><strong class="text-sm text-[#10233f]">{{ $notification->data['title'] ?? 'New notification' }}</strong><span class="text-[10px] text-slate-500">{{ $notification->created_at->format('M d, Y H:i') }}</span></div><p class="mt-2 text-xs text-slate-600">Stall {{ $notification->data['stall_number'] ?? 'Not assigned' }} · {{ $notification->data['period'] ?? 'New collection update' }}</p>@if (isset($notification->data['balance']))<p class="mt-1 text-xs font-semibold text-emerald-700">Amount: ₱{{ number_format((float) $notification->data['balance'], 2) }}</p>@endif</article>
-                    @endforeach
-                </div>
-            </section>
-        @endif
 
         <section class="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             @foreach ([['Approved vendors', $totalVendors, 'Vendors assigned', 'text-[#10233f]'], ['Assigned stalls', $totalStalls, 'All registered stalls', 'text-[#10233f]'], ['Collected today', $currency($collectedToday), 'Cash + digital payments', 'text-emerald-700'], ['Expected today', $currency($expectedToday), 'Outstanding bills due today', 'text-amber-600']] as [$label, $value, $caption, $color])
@@ -54,5 +54,25 @@
             @endforelse
         </tbody></table></div></section>
     </main>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const menu = document.getElementById('collector-notification-menu');
+            const toggle = document.getElementById('collector-notification-toggle');
+            const dropdown = document.getElementById('collector-notification-dropdown');
+
+            toggle?.addEventListener('click', () => {
+                const isOpen = !dropdown.classList.contains('hidden');
+                dropdown.classList.toggle('hidden', isOpen);
+                toggle.setAttribute('aria-expanded', String(!isOpen));
+            });
+
+            document.addEventListener('click', (event) => {
+                if (menu && !menu.contains(event.target)) {
+                    dropdown?.classList.add('hidden');
+                    toggle?.setAttribute('aria-expanded', 'false');
+                }
+            });
+        });
+    </script>
 </body>
 </html>

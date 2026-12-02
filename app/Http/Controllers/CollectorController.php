@@ -17,6 +17,13 @@ use App\Notifications\CollectionRecorded;
 
 class CollectorController extends Controller
 {
+    public function notifications(Request $request): View
+    {
+        return view('Collector.notifications', [
+            'notifications' => $request->user()->notifications()->latest()->paginate(15),
+        ]);
+    }
+
     public function confirmCollection(Request $request, Vendor $vendor): RedirectResponse
     {
         $data = $request->validate([
@@ -114,6 +121,7 @@ class CollectorController extends Controller
             'digitalToday' => $digitalToday,
             'collectedToday' => $cashToday + $digitalToday,
             'expectedToday' => Bill::outstanding()->whereDate('due_date', $today)->sum('amount'),
+            'unreadNotificationCount' => $request->user()->unreadNotifications()->count(),
             'notifications' => $request->user()->notifications()->latest()->limit(5)->get(),
         ]);
     }
