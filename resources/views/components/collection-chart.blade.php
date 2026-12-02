@@ -6,7 +6,7 @@
         <label class="field">Group by<select name="group">@foreach (['daily', 'weekly', 'monthly', 'yearly'] as $group)<option value="{{ $group }}" @selected($chart['group'] === $group)>{{ ucfirst($group) }}</option>@endforeach</select></label>
         <label class="field">Payment date from<input type="date" name="from" value="{{ request('from') }}"></label>
         <label class="field">Payment date to<input type="date" name="to" value="{{ request('to') }}"></label>
-        <label class="field">Payment method<select name="method"><option value="">All methods</option>@foreach (['Cash', 'Bank transfer', 'Other', 'Unspecified'] as $method)<option @selected(request('method') === $method)>{{ $method }}</option>@endforeach</select></label>
+        <label class="field">Payment method<select name="method"><option value="">All methods</option>@foreach (['Cash', 'Bank transfer', 'GCash', 'Maya', 'Other', 'Unspecified'] as $method)<option @selected(request('method') === $method)>{{ $method }}</option>@endforeach</select></label>
         <button class="app-btn-primary" type="submit">Update chart</button>
     </form>
     <p class="mb-4 text-sm text-slate-500">Includes full and partial payments by payment date, including unassigned confirmed receipts. Reversed and unconfirmed receipts are excluded. Weeks run Monday–Sunday; boundary periods include only dates in the selected range. Blank dates use the latest 30 days, 12 weeks, 12 months, or 5 years.</p>

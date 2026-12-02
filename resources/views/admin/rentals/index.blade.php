@@ -238,16 +238,8 @@
                             </label>
                         </div>
 
-                        <div class="app-modal-grid">
-                            <label class="app-modal-field">
-                                <span>Start Date <span class="text-rose-500">*</span></span>
-                                <input type="date" name="start_date" id="rental_start_date" value="{{ old('start_date', today()->toDateString()) }}" required>
-                            </label>
-                            <label class="app-modal-field">
-                                <span>End Date <span class="text-rose-500">*</span></span>
-                                <input type="date" name="end_date" id="rental_end_date" value="{{ old('end_date', today()->addYear()->toDateString()) }}" required>
-                            </label>
-                        </div>
+                        <input type="hidden" name="start_date" id="rental_start_date" value="{{ old('start_date', today()->toDateString()) }}">
+                        <input type="hidden" name="end_date" id="rental_end_date" value="{{ old('end_date', today()->addYear()->toDateString()) }}">
 
                         <div class="app-modal-banner">
                             <span class="text-slate-700 font-medium">Deposit estimate (2 billing cycles; not recorded):</span>
@@ -413,16 +405,8 @@
                             </select>
                         </label>
                     </div>
-                    <div class="app-modal-grid">
-                        <label class="app-modal-field">
-                            <span>Start Date <span class="text-rose-500">*</span></span>
-                            <input type="date" name="start_date" id="edit_rental_start_date" required>
-                        </label>
-                        <label class="app-modal-field">
-                            <span>End Date <span class="text-rose-500">*</span></span>
-                            <input type="date" name="end_date" id="edit_rental_end_date" required>
-                        </label>
-                    </div>
+                    <input type="hidden" name="start_date" id="edit_rental_start_date">
+                    <input type="hidden" name="end_date" id="edit_rental_end_date">
                 </div>
                 <div class="app-modal-footer">
                     <button type="button" class="app-btn-cancel" onclick="closeModal('editRentalModal')">Cancel</button>

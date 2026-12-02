@@ -37,7 +37,7 @@
                 <p id="remaining-preview" class="text-sm text-emerald-700" aria-live="polite"></p>
                 <label class="field">Payment date<input type="date" name="paid_at" max="{{ today()->toDateString() }}" value="{{ old('paid_at', today()->toDateString()) }}" required></label>
                 <p class="text-sm text-slate-500">A unique receipt number will be generated automatically when this payment is confirmed.</p>
-                <label class="field">Payment method<select name="payment_method" required>@foreach (['Cash', 'Bank transfer', 'Other'] as $method)<option value="{{ $method }}" @selected(old('payment_method', 'Cash') === $method)>{{ $method }}</option>@endforeach</select></label>
+                <label class="field">Payment method<select name="payment_method" required>@foreach (['Cash', 'Bank transfer', 'GCash', 'Maya', 'Other'] as $method)<option value="{{ $method }}" @selected(old('payment_method', 'Cash') === $method)>{{ $method }}</option>@endforeach</select></label>
                 <label class="field">Notes (optional)<textarea name="notes" maxlength="1000" rows="2" class="rounded border border-slate-300 p-2">{{ old('notes') }}</textarea></label>
                 <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="confirmed" value="1" required>I confirm this money has been received and the payment details are correct.</label>
                 <div class="form-actions">
@@ -53,6 +53,15 @@
                     @csrf
                     <p class="text-sm text-slate-500">Use this for money already recorded for this vendor. The full receipt amount is applied to this bill without creating another receipt.</p>
                     <label class="field">Existing receipt<select name="payment_id" required><option value="">Choose receipt</option>@foreach ($legacyPayments as $receipt)<option value="{{ $receipt->id }}">{{ $receipt->receipt_number }} — ₱{{ number_format((float) $receipt->amount, 2) }} — {{ $receipt->paid_at->format('M d, Y') }} ({{ $receipt->status }})</option>@endforeach</select></label>
+                    <div class="space-y-2 rounded-md bg-slate-50 p-3 text-sm">
+                        @foreach ($legacyPayments as $receipt)
+                            <p class="m-0">{{ $receipt->receipt_number }} · Ref {{ $receipt->reference_number ?: 'not provided' }}
+                                @if ($receipt->proof_path)
+                                    · <a href="{{ route('payments.proof', $receipt) }}" target="_blank" rel="noopener">View payment proof</a>
+                                @endif
+                            </p>
+                        @endforeach
+                    </div>
                     <label class="flex gap-2 text-sm"><input type="checkbox" name="confirmed" value="1" required>I confirm this receipt represents money received for this billing period.</label>
                     <button type="submit" class="app-btn-primary">Apply receipt to bill</button>
                 </form>
