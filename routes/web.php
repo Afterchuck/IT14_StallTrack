@@ -1,7 +1,7 @@
 <?php
 
-use App\Http\Controllers\AdminSupportController;
 use App\Http\Controllers\AdminPaymentMethodController;
+use App\Http\Controllers\AdminSupportController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\CollectorController;
@@ -27,6 +27,8 @@ Route::get('/', function () {
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('login.store');
+    Route::get('/complete-account-setup', [AuthController::class, 'showVendorPasswordSetup'])->name('vendor.password.setup');
+    Route::post('/complete-account-setup', [AuthController::class, 'completeVendorPasswordSetup'])->middleware('throttle:login')->name('vendor.password.setup.store');
     Route::get('/collector-login', [AuthController::class, 'showCollectorLogin'])->name('collector.login');
     Route::post('/collector-login', [AuthController::class, 'collectorLogin'])->middleware('throttle:login')->name('collector.login.store');
     Route::get('/forgot-password', [PasswordResetController::class, 'showLinkRequestForm'])->name('password.request');
@@ -49,11 +51,15 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::patch('/announcements/{announcement}/unpublish', [AuthController::class, 'unpublishAnnouncement'])->name('announcements.unpublish');
     Route::get('/dashboard', [AuthController::class, 'dashboard'])->name('dashboard');
     Route::get('/vendors', [AuthController::class, 'vendors'])->name('vendors.index');
+    Route::post('/vendors/import', [AuthController::class, 'importVendors'])->name('vendors.import');
+    Route::get('/vendors/import-template', [AuthController::class, 'vendorImportTemplate'])->name('vendors.import-template');
     Route::get('/vendors/create', [AuthController::class, 'createVendor'])->name('vendors.create');
     Route::get('/vendors/{vendor}', [AuthController::class, 'showVendor'])->name('vendors.show');
     Route::get('/vendors/{vendor}/edit', [AuthController::class, 'editVendor'])->name('vendors.edit');
     Route::patch('/vendors/{vendor}/approval', [AuthController::class, 'updateVendorApproval'])->name('vendors.approval.update');
     Route::get('/stalls', [AuthController::class, 'stalls'])->name('stalls');
+    Route::post('/stalls/import', [AuthController::class, 'importStalls'])->name('stalls.import');
+    Route::get('/stalls/import-template', [AuthController::class, 'stallImportTemplate'])->name('stalls.import-template');
     Route::post('/stalls', [AuthController::class, 'storeStall'])->name('stalls.store');
     Route::put('/stalls/{stall}', [AuthController::class, 'updateStall'])->name('stalls.update');
     Route::delete('/stalls/{stall}', [AuthController::class, 'destroyStall'])->name('stalls.destroy');

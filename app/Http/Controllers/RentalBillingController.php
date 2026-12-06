@@ -61,7 +61,7 @@ class RentalBillingController extends Controller
 
         return view('admin.payments.rentals', [
             'rentals' => $rentals, 'rows' => $rows, 'billingDate' => $date,
-            'vendors' => Vendor::orderBy('name')->get(['id', 'name']),
+            'vendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get(['id', 'first_name', 'last_name']),
         ]);
     }
 

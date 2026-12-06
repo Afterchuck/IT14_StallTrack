@@ -1,6 +1,6 @@
 <x-layouts.admin title="Payment Methods" active="payments">
     <nav class="mb-2 text-xs text-slate-500" aria-label="Breadcrumb">
-        <a class="text-slate-500" href="{{ route('payments') }}">Rent Collections</a>
+        <a class="text-slate-500" href="{{ route('payments') }}">sCollections</a>
         <span class="px-1">›</span>
         <span class="font-semibold text-emerald-700">Payment Methods</span>
     </nav>
