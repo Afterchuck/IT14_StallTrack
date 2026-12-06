@@ -8,6 +8,8 @@ use App\Models\Bill;
 use App\Models\Payment;
 use App\Models\Rental;
 use App\Models\Vendor;
+use App\Notifications\EWalletPaymentVerified;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -105,6 +107,60 @@ class BillingController extends Controller
             'receipts' => $receipts->with(['bill', 'submissionBill'])->latest('paid_at')->latest('id')
                 ->paginate(10, ['*'], 'receipts_page')->withQueryString(),
         ]);
+    }
+
+    public function verifications(Request $request): View
+    {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $payments = Payment::query()
+            ->with('vendor')
+            ->where('status', 'Recorded')
+            ->where('payment_method', '!=', 'Cash')
+            ->when($filters['q'] ?? null, function (Builder $payments, string $search): void {
+                $payments->where(function (Builder $query) use ($search): void {
+                    $query->where('reference_number', 'like', '%'.$search.'%')
+                        ->orWhere('vendor_name', 'like', '%'.$search.'%')
+                        ->orWhere('receipt_number', 'like', '%'.$search.'%');
+                });
+            })
+            ->latest('paid_at')
+            ->latest('id')
+            ->paginate(12)
+            ->withQueryString();
+
+        return view('admin.payments.verifications', compact('payments'));
+    }
+
+    public function verify(Request $request, Payment $payment): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $payment): void {
+            $lockedPayment = Payment::lockForUpdate()->findOrFail($payment->id);
+
+            if ($lockedPayment->status !== 'Recorded' || $lockedPayment->payment_method === 'Cash') {
+                throw ValidationException::withMessages(['payment' => 'Only pending e-wallet submissions can be verified here.']);
+            }
+
+            $lockedPayment->update([
+                'status' => 'Paid',
+                'recorded_by' => $request->user()->id,
+            ]);
+            $lockedPayment->load('vendor');
+            $lockedPayment->vendor?->notify(new EWalletPaymentVerified($lockedPayment));
+
+            ActivityLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'e_wallet_payment_verified',
+                'subject_type' => Payment::class,
+                'subject_id' => $lockedPayment->id,
+                'description' => 'Verified e-wallet reference '.$lockedPayment->reference_number.'.',
+                'metadata' => ['reference_number' => $lockedPayment->reference_number],
+            ]);
+        });
+
+        return redirect()->route('payments.verifications')->with('success', 'E-wallet submission verified. No bill payment was created or applied.');
     }
 
     public function store(Request $request): RedirectResponse

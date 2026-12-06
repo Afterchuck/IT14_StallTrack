@@ -3,6 +3,7 @@
     <section class="vendor-directory-card mb-5 p-5">
         <div class="panel-title"><div><h2>Bill your rented stalls</h2><p>See vendors, stalls, contract rates, and billing periods. Review before sending a bill and notifying the vendor.</p></div><a class="app-btn-primary" href="{{ route('rental-billing', ['vendor_id' => request('vendor_id')]) }}">Rental billing · Review &amp; send</a></div>
     </section>
+    <p class="mb-5"><a class="app-btn-secondary" href="{{ route('payments.verifications') }}">Review pending e-wallet payments</a></p>
     @if (session('success'))<div class="success-alert" role="status">{{ session('success') }}</div>@endif
     @if ($errors->any())<div class="form-alert" role="alert"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     <form method="GET" action="{{ route('payments') }}" class="mb-5 flex flex-wrap items-end gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">

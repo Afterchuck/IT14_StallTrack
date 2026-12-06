@@ -3,10 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Bill;
+use App\Models\Payment;
 use App\Models\PaymentChannel;
 use App\Models\User;
 use App\Models\Vendor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class VendorPaymentMethodsTest extends TestCase
@@ -47,6 +50,7 @@ class VendorPaymentMethodsTest extends TestCase
             ->assertSee('payment-channel-qrs/gcash.png')
             ->assertSee('Cash payment selected.')
             ->assertSee('E-Wallet selected.')
+            ->assertSee('Upload payment proof (optional)')
             ->assertDontSee('Maya');
     }
 
@@ -72,17 +76,42 @@ class VendorPaymentMethodsTest extends TestCase
         ]);
     }
 
-    public function test_vendor_without_a_bill_can_preview_cash_and_admin_e_wallet_options(): void
+    public function test_vendor_without_a_bill_can_submit_an_e_wallet_reference_and_optional_proof(): void
     {
         $user = User::factory()->create(['role' => 'vendor']);
-        Vendor::factory()->for($user)->create();
+        $vendor = Vendor::factory()->for($user)->create();
         $this->actingAs($user)->get(route('vendor.payment.create'))
             ->assertOk()
             ->assertSee('Choose a payment method')
             ->assertSee('Cash payment')
             ->assertSee('E-Wallet payment')
             ->assertSee('demo-gcash-qr.svg')
-            ->assertSee('payment submission will be available once a bill is issued');
+            ->assertSee('Upload e-wallet proof')
+            ->assertSee('Submit e-wallet proof');
+
+        $this->post(route('vendor.payment.store'), [
+            'amount' => '500.00',
+            'paid_at' => today()->toDateString(),
+            'payment_method' => 'GCash',
+            'reference_number' => 'GCASH-NO-BILL',
+            'confirmed' => 1,
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('payments', [
+            'vendor_id' => $vendor->id,
+            'amount' => '500.00',
+            'payment_method' => 'GCash',
+            'reference_number' => 'GCASH-NO-BILL',
+            'submission_bill_id' => null,
+            'status' => 'Recorded',
+        ]);
+
+        $notification = $vendor->notifications()->sole();
+        $this->assertSame('e_wallet_payment_submitted', $notification->data['kind']);
+        $this->actingAs($user)->get(route('vendor.notifications'))
+            ->assertOk()
+            ->assertSee('E-wallet payment under verification')
+            ->assertSee('Payment being verified');
     }
 
     public function test_vendor_must_use_a_published_wallet_and_provide_its_reference(): void
@@ -108,13 +137,66 @@ class VendorPaymentMethodsTest extends TestCase
             ->assertSessionHasErrors('payment_method');
         $this->post(route('vendor.payment.store'), [...$data, 'reference_number' => 'GCASH-123'])
             ->assertRedirect();
-
         $this->assertDatabaseHas('payments', [
             'vendor_id' => $vendor->id,
             'payment_method' => 'GCash',
             'reference_number' => 'GCASH-123',
+            'proof_path' => null,
+            'submission_bill_id' => null,
             'status' => 'Recorded',
         ]);
+        Storage::fake('local');
+        $this->post(route('vendor.payment.store'), [...$data, 'reference_number' => 'GCASH-124', 'proof' => UploadedFile::fake()->image('payment.png')])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('payments', [
+            'vendor_id' => $vendor->id,
+            'payment_method' => 'GCash',
+            'reference_number' => 'GCASH-124',
+            'status' => 'Recorded',
+        ]);
+        $payment = Payment::where('vendor_id', $vendor->id)
+            ->where('reference_number', 'GCASH-124')
+            ->firstOrFail();
+
+        $this->assertNotNull($payment->proof_path);
+        Storage::disk('local')->assertExists($payment->proof_path);
+    }
+
+    public function test_admin_can_review_an_e_wallet_photo_and_verify_its_reference_without_applying_a_bill_payment(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$vendorUser, $vendor, $bill] = $this->vendorWithOutstandingBill();
+        Storage::disk('local')->put('vendor-payment-proofs/'.$vendor->id.'/payment.png', 'proof');
+        $payment = Payment::factory()->for($vendor)->create([
+            'amount' => '500.00',
+            'payment_method' => 'GCash',
+            'reference_number' => 'GCASH-123',
+            'proof_path' => 'vendor-payment-proofs/'.$vendor->id.'/payment.png',
+            'status' => 'Recorded',
+        ]);
+
+        $this->actingAs($admin)->get(route('payments.verifications'))
+            ->assertOk()
+            ->assertSee('GCASH-123')
+            ->assertSee('Verify e-wallet reference')
+            ->assertSee(route('payments.proof', $payment), false);
+
+        $this->patch(route('payments.verifications.verify', $payment))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('payments', ['id' => $payment->id, 'bill_id' => null, 'status' => 'Paid', 'recorded_by' => $admin->id]);
+        $this->assertSame('0.00', $bill->fresh()->paid_amount);
+        $notification = $vendor->notifications()->sole();
+        $this->assertSame('e_wallet_payment_verified', $notification->data['kind']);
+        $this->actingAs($vendorUser)->get(route('vendor.notifications'))
+            ->assertOk()
+            ->assertSee('E-wallet payment verified')
+            ->assertSee('Payment successful');
+        $this->post(route('vendor.notifications.read', $notification))
+            ->assertRedirect(route('vendor.payments'));
+        $this->assertNotNull($notification->fresh()->read_at);
     }
 
     /** @return array{0: User, 1: Vendor, 2: Bill} */

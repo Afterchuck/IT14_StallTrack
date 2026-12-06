@@ -62,6 +62,8 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/vendors/{vendor}/payments', [AuthController::class, 'storeVendorPaymentForAdmin'])->name('vendors.payments.store');
     Route::patch('/vendors/{vendor}/payments/{payment}/paid', [AuthController::class, 'markVendorPaymentAsPaid'])->name('vendors.payments.paid');
     Route::get('/payments', [BillingController::class, 'index'])->name('payments');
+    Route::get('/payment-verifications', [BillingController::class, 'verifications'])->name('payments.verifications');
+    Route::patch('/payment-verifications/{payment}', [BillingController::class, 'verify'])->name('payments.verifications.verify');
     Route::get('/payments/{payment}/proof', [BillingController::class, 'showProof'])->name('payments.proof');
     Route::get('/payment-methods', [AdminPaymentMethodController::class, 'index'])->name('payment-methods.index');
     Route::put('/payment-methods', [AdminPaymentMethodController::class, 'update'])->name('payment-methods.update');
