@@ -23,8 +23,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -919,8 +919,9 @@ class AuthController extends Controller
             $isAssignedToVendor = Vendor::query()
                 ->where('stall_number', $lockedStall->stall_number)
                 ->exists();
+            $hasActiveRental = $lockedStall->rentals()->active()->exists();
 
-            if ($validated['status'] === 'Available' && $isAssignedToVendor) {
+            if ($validated['status'] === 'Available' && ($isAssignedToVendor || $hasActiveRental)) {
                 throw ValidationException::withMessages([
                     'status' => 'Unassign the vendor from this stall before setting it to available.',
                 ]);

@@ -492,8 +492,10 @@
             document.getElementById('edit_stall_rate_per_sqm').value = isRetry ? modal.dataset.oldRatePerSqm : (stall.rate_per_sqm || '');
             document.getElementById('edit_stall_status').value = isRetry ? modal.dataset.oldStatus : (stall.status || 'Available');
             const availableStatusOption = document.querySelector('#edit_stall_status option[value="Available"]');
-            availableStatusOption.disabled = Boolean(stall.assigned_vendor_name);
-            document.getElementById('edit_stall_status_help').classList.toggle('hidden', !stall.assigned_vendor_name);
+            const hasActiveRental = (stall.rentals || []).length > 0;
+            const isAssigned = Boolean(stall.assigned_vendor_name) || hasActiveRental;
+            availableStatusOption.disabled = isAssigned;
+            document.getElementById('edit_stall_status_help').classList.toggle('hidden', !isAssigned);
             updateStallRate('edit_stall_length', 'edit_stall_width', 'edit_stall_rate_per_sqm', 'edit_stall_rate', 'edit_stall_area_output');
             openModal('editStallModal');
         }

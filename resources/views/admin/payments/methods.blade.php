@@ -1,6 +1,6 @@
 <x-layouts.admin title="Payment Methods" active="payments">
     <nav class="mb-2 text-xs text-slate-500" aria-label="Breadcrumb">
-        <a class="text-slate-500" href="{{ route('payments') }}">sCollections</a>
+        <a class="text-slate-500" href="{{ route('payments') }}">Rent Collections</a>
         <span class="px-1">›</span>
         <span class="font-semibold text-emerald-700">Payment Methods</span>
     </nav>
@@ -73,7 +73,7 @@
                             <div class="mb-2 grid aspect-square place-items-center overflow-hidden rounded-md border border-slate-200 bg-white">
                                 <img
                                     class="{{ $channel->qr_path ? '' : 'hidden' }} h-full w-full object-contain"
-                                    src="{{ $channel->qr_path ? Storage::disk('public')->url($channel->qr_path) : '' }}"
+                                    src="{{ $channel->qrUrl() ?? '' }}"
                                     alt="{{ $provider }} receiving QR code"
                                     data-qr-preview="{{ $provider }}"
                                 >

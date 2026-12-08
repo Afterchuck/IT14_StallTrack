@@ -16,7 +16,11 @@ return new class extends Migration
             $table->foreignId('vendor_id')->nullable()->after('id')->constrained()->nullOnDelete();
         });
 
-        DB::statement("UPDATE payments SET vendor_id = (SELECT id FROM vendors WHERE CONCAT(vendors.first_name, ' ', vendors.last_name) = payments.vendor_name) WHERE vendor_id IS NULL");
+        if (Schema::hasColumn('vendors', 'name')) {
+            DB::statement('UPDATE payments SET vendor_id = (SELECT id FROM vendors WHERE vendors.name = payments.vendor_name) WHERE vendor_id IS NULL');
+        } elseif (Schema::hasColumn('vendors', 'first_name') && Schema::hasColumn('vendors', 'last_name')) {
+            DB::statement("UPDATE payments SET vendor_id = (SELECT id FROM vendors WHERE CONCAT(vendors.first_name, ' ', vendors.last_name) = payments.vendor_name) WHERE vendor_id IS NULL");
+        }
     }
 
     /**
