@@ -16,7 +16,7 @@ return new class extends Migration
             $table->foreignId('vendor_id')->nullable()->after('id')->constrained()->nullOnDelete();
         });
 
-        DB::statement('UPDATE payments SET vendor_id = (SELECT id FROM vendors WHERE vendors.name = payments.vendor_name) WHERE vendor_id IS NULL');
+        DB::statement("UPDATE payments SET vendor_id = (SELECT id FROM vendors WHERE CONCAT(vendors.first_name, ' ', vendors.last_name) = payments.vendor_name) WHERE vendor_id IS NULL");
     }
 
     /**
