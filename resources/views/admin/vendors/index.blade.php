@@ -26,10 +26,20 @@
     </section>
 
     <div class="vendor-management-actions mt-4 flex flex-wrap items-center gap-3">
-        <a class="vendor-secondary-action inline-flex items-center gap-1.5" href="{{ route('reports') }}">
-            <svg class="size-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
-            Export Inventory & Leases
-        </a>
+        <button type="button" class="app-btn-primary cursor-pointer text-sm font-semibold inline-flex items-center gap-2" onclick="openModal('addVendorModal')">
+            <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+            + Add Vendor
+        </button>
+        <form id="vendorImportForm" class="flex flex-wrap items-center gap-2" method="POST" action="{{ route('vendors.import') }}" enctype="multipart/form-data">
+            @csrf
+            <button class="vendor-secondary-action inline-flex items-center gap-1.5" type="button" onclick="document.getElementById('vendorImportFile').click()">
+                <svg class="size-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 16V4m0 0L8 8m4-4 4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" /></svg>
+                Import Vendor Accounts (CSV)
+            </button>
+            <input id="vendorImportFile" class="hidden" type="file" name="vendor_file" accept=".csv,text/csv" required onchange="if (this.files.length) this.form.requestSubmit()">
+            <a class="text-xs text-slate-600 underline" href="{{ route('vendors.import-template') }}">Download CSV template</a>
+        </form>
+        <p class="basis-full text-xs text-slate-500">CSV columns: first_name, last_name, email, mobile_number (10 digits after +63). Imported accounts will be asked to create a password when they first sign in.</p>
     </div>
 
     <form class="vendor-filter-bar mt-5" method="GET">
@@ -91,6 +101,8 @@
                                         onclick="openEditVendorModal(this)"
                                         data-vendor-id="{{ $vendor->id }}"
                                         data-vendor-name="{{ $vendor->name }}"
+                                        data-vendor-first-name="{{ $vendor->first_name }}"
+                                        data-vendor-last-name="{{ $vendor->last_name }}"
                                         data-vendor-email="{{ $vendor->email }}"
                                         data-vendor-contact-number="{{ $vendor->contact_number }}"
                                         data-vendor-residential-address="{{ $vendor->residential_address }}"
@@ -106,7 +118,7 @@
                                     >
                                         <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                                     </button>
-                                    @if ($vendor->stall_number === null && $vendor->bills_count === 0 && $vendor->payments_count === 0 && $vendor->rentals_count === 0)
+                                    @if ($vendor->stall_number === null && $vendor->active_rentals_count === 0 && $vendor->bills_count === 0)
                                         <button type="button"
                                             class="inline-flex size-8 items-center justify-center rounded border border-rose-200 bg-white text-rose-700 transition hover:bg-rose-50"
                                             data-delete-url="{{ route('vendors.destroy', $vendor) }}"
@@ -116,7 +128,7 @@
                                             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4h6v3m-9 0h12" /></svg>
                                         </button>
                                     @else
-                                        <button type="button" disabled class="inline-flex size-8 items-center justify-center rounded border border-slate-200 bg-slate-50 text-slate-300" aria-label="Cannot delete vendor {{ $vendor->name }} because it is linked to a stall or has rental or payment history" title="Unassign the vendor from any stall and retain accounts with rental or payment history">
+                                        <button type="button" disabled class="inline-flex size-8 items-center justify-center rounded border border-slate-200 bg-slate-50 text-slate-300" aria-label="Cannot delete vendor {{ $vendor->name }} while linked to a stall, active rental, or billing history" title="Unassign the vendor, end active rentals, and retain accounts with billing history">
                                             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4h6v3m-9 0h12" /></svg>
                                         </button>
                                     @endif
@@ -132,9 +144,94 @@
         <div class="vendor-directory-footer">{{ $vendors->links() }}</div>
     </section>
 
+    <div id="addVendorModal" class="app-modal-overlay {{ $errors->any() && old('_form') === 'add_vendor_modal' ? '' : 'hidden' }}" role="dialog" aria-modal="true" aria-labelledby="addVendorTitle">
+        <div class="app-modal-panel">
+            <div class="app-modal-header">
+                <div class="flex items-center gap-3">
+                    <div class="app-modal-icon bg-emerald-800">
+                        <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 7v3m0 0v3m0-3h3m-3 0h-3m-2-4a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>
+                    </div>
+                    <div>
+                        <h2 id="addVendorTitle" class="m-0 text-base font-bold text-slate-900">Add Vendor</h2>
+                        <p class="m-0 mt-0.5 text-xs text-slate-500">Enter vendor details, then review before saving.</p>
+                    </div>
+                </div>
+                <button type="button" class="app-modal-close" onclick="closeModal('addVendorModal')" aria-label="Close add vendor">&times;</button>
+            </div>
+
+            <form id="addVendorForm" method="POST" action="{{ route('vendors.store') }}">
+                @csrf
+                <input type="hidden" name="_form" value="add_vendor_modal">
+                <div class="app-modal-body">
+                    @if ($errors->any() && old('_form') === 'add_vendor_modal')
+                        <div class="form-alert" role="alert">
+                            <strong>Please correct the following:</strong>
+                            <ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+                        </div>
+                    @endif
+                    <div class="app-modal-grid">
+                        <label class="app-modal-field"><span>First Name <span class="text-rose-500">*</span></span><input type="text" name="first_name" maxlength="255" value="{{ old('first_name') }}" required></label>
+                        <label class="app-modal-field"><span>Last Name <span class="text-rose-500">*</span></span><input type="text" name="last_name" maxlength="255" value="{{ old('last_name') }}" required></label>
+                    </div>
+                    <div class="app-modal-grid">
+                        <label class="app-modal-field"><span>Email</span><input type="email" name="email" maxlength="255" value="{{ old('email') }}"></label>
+                        <label class="app-modal-field"><span>Contact Number</span><input type="text" name="contact_number" maxlength="30" value="{{ old('contact_number') }}"></label>
+                    </div>
+                    <label class="app-modal-field"><span>Residential Address</span><textarea name="residential_address" rows="2" maxlength="1000">{{ old('residential_address') }}</textarea></label>
+                    <label class="app-modal-field">
+                        <span>Market Section <span class="text-rose-500">*</span></span>
+                        <select name="market_section" required>
+                            <option value="">Select market section</option>
+                            @foreach (['Fresh Produce', 'Dry Goods', 'Food Court', 'Wet Market', 'General Merchandise', 'Apparel & Footwear'] as $section)
+                                <option value="{{ $section }}" @selected(old('market_section') === $section)>{{ $section }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                </div>
+                <div class="app-modal-footer">
+                    <button type="button" class="app-btn-cancel" onclick="closeModal('addVendorModal')">Cancel</button>
+                    <button type="button" class="app-btn-primary" onclick="reviewNewVendor()">Save &amp; Review Vendor</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="confirmVendorModal" class="app-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirmVendorTitle">
+        <div class="app-modal-panel max-w-lg">
+            <div class="app-modal-header">
+                <div class="flex items-center gap-3">
+                    <div class="app-modal-icon bg-emerald-800">
+                        <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    </div>
+                    <div>
+                        <h2 id="confirmVendorTitle" class="m-0 text-base font-bold text-slate-900">Confirm Vendor Registration</h2>
+                        <p class="m-0 mt-0.5 text-xs text-slate-500">Review the vendor information before adding the record.</p>
+                    </div>
+                </div>
+                <button type="button" class="app-modal-close" onclick="closeModal('confirmVendorModal')" aria-label="Close confirmation">&times;</button>
+            </div>
+            <div class="app-modal-body space-y-4">
+                <div class="app-confirm-card">
+                    <div class="app-confirm-row"><div class="app-confirm-label">Vendor</div><div id="cv_name" class="app-confirm-value font-semibold text-slate-900"></div></div>
+                    <div class="app-confirm-row"><div class="app-confirm-label">Contact</div><div id="cv_contact" class="app-confirm-value text-slate-700"></div></div>
+                    <div class="app-confirm-row"><div class="app-confirm-label">Market Section</div><div id="cv_section" class="app-confirm-value text-slate-700"></div></div>
+                </div>
+                <label class="flex items-start gap-2.5 text-xs font-medium text-slate-700 cursor-pointer select-none bg-slate-50 p-3 rounded-lg border border-slate-200">
+                    <input type="checkbox" id="cv_agree_checkbox" class="accent-emerald-700 size-4 mt-0.5 shrink-0" onchange="toggleVendorSubmitButton()">
+                    <span>I confirm that these vendor details are correct and ready to be registered.</span>
+                </label>
+            </div>
+            <div class="app-modal-footer">
+                <button type="button" class="app-btn-cancel" onclick="backToNewVendor()">Back to Edit</button>
+                <button type="button" id="cv_submit_btn" class="app-btn-primary opacity-50 cursor-not-allowed" disabled onclick="document.getElementById('addVendorForm').submit()">Confirm &amp; Register Vendor</button>
+            </div>
+        </div>
+    </div>
+
     <div id="editVendorModal" class="app-modal-overlay {{ $errors->any() && old('_form') === 'edit_vendor_modal' ? '' : 'hidden' }}" role="dialog" aria-modal="true" aria-labelledby="editVendorTitle"
         data-old-vendor-id="{{ old('_vendor_id') }}"
-        data-old-name="{{ old('name') }}"
+        data-old-first-name="{{ old('first_name') }}"
+        data-old-last-name="{{ old('last_name') }}"
         data-old-email="{{ old('email') }}"
         data-old-contact-number="{{ old('contact_number') }}"
         data-old-residential-address="{{ old('residential_address') }}"
@@ -176,10 +273,8 @@
                         </div>
                     @endif
                     <div class="app-modal-grid">
-                        <label class="app-modal-field">
-                            <span>Full Name <span class="text-rose-500">*</span></span>
-                            <input type="text" name="name" id="edit_vendor_name" maxlength="255" required>
-                        </label>
+                        <label class="app-modal-field"><span>First Name <span class="text-rose-500">*</span></span><input type="text" name="first_name" id="edit_vendor_first_name" maxlength="255" required></label>
+                        <label class="app-modal-field"><span>Last Name <span class="text-rose-500">*</span></span><input type="text" name="last_name" id="edit_vendor_last_name" maxlength="255" required></label>
                         <label class="app-modal-field">
                             <span>Email</span>
                             <input type="email" name="email" id="edit_vendor_email" maxlength="255">
@@ -261,7 +356,7 @@
                     </div>
                     <div>
                         <h2 id="deleteVendorTitle" class="m-0 text-base font-bold text-slate-900">Delete vendor?</h2>
-                        <p class="m-0 mt-0.5 text-xs text-slate-500">This action cannot be undone.</p>
+                        <p class="m-0 mt-0.5 text-xs text-slate-500">This action cannot be undone. Past rental records are deleted; payment records are retained.</p>
                     </div>
                 </div>
                 <button type="button" class="app-modal-close" onclick="closeModal('deleteVendorModal')" aria-label="Close delete confirmation">&times;</button>
@@ -294,12 +389,43 @@
             document.getElementById(modalId)?.classList.add('hidden');
         }
 
+        function reviewNewVendor() {
+            const form = document.getElementById('addVendorForm');
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                return;
+            }
+
+            const formData = new FormData(form);
+            document.getElementById('cv_name').textContent = `${formData.get('first_name')} ${formData.get('last_name')}`;
+            document.getElementById('cv_contact').textContent = formData.get('email') || formData.get('contact_number') || 'Not provided';
+            document.getElementById('cv_section').textContent = formData.get('market_section');
+            document.getElementById('cv_agree_checkbox').checked = false;
+            toggleVendorSubmitButton();
+            closeModal('addVendorModal');
+            openModal('confirmVendorModal');
+        }
+
+        function backToNewVendor() {
+            closeModal('confirmVendorModal');
+            openModal('addVendorModal');
+        }
+
+        function toggleVendorSubmitButton() {
+            const isConfirmed = document.getElementById('cv_agree_checkbox').checked;
+            const submitButton = document.getElementById('cv_submit_btn');
+            submitButton.disabled = !isConfirmed;
+            submitButton.classList.toggle('opacity-50', !isConfirmed);
+            submitButton.classList.toggle('cursor-not-allowed', !isConfirmed);
+        }
+
         function openEditVendorModal(button) {
             const modal = document.getElementById('editVendorModal');
             const form = document.getElementById('editVendorForm');
             const isRetry = modal.dataset.oldVendorId === button.dataset.vendorId;
             const fields = [
-                ['name', 'vendorName', 'oldName'],
+                ['first_name', 'vendorFirstName', 'oldFirstName'],
+                ['last_name', 'vendorLastName', 'oldLastName'],
                 ['email', 'vendorEmail', 'oldEmail'],
                 ['contact_number', 'vendorContactNumber', 'oldContactNumber'],
                 ['residential_address', 'vendorResidentialAddress', 'oldResidentialAddress'],

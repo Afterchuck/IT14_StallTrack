@@ -10,7 +10,21 @@ use Illuminate\Notifications\Notifiable;
 
 class Vendor extends Model
 {
+    protected $appends = ['name'];
+
     use HasFactory, Notifiable;
+
+    public function getNameAttribute(): string
+    {
+        return trim(($this->attributes['first_name'] ?? '').' '.($this->attributes['last_name'] ?? ''));
+    }
+
+    public function setNameAttribute(?string $name): void
+    {
+        $parts = preg_split('/\s+/', trim((string) $name), 2) ?: [];
+        $this->attributes['first_name'] = $parts[0] ?? '';
+        $this->attributes['last_name'] = $parts[1] ?? '';
+    }
 
     public static function forUser(User $user): ?self
     {
@@ -23,7 +37,7 @@ class Vendor extends Model
     }
 
     protected $fillable = [
-        'user_id', 'name', 'stall_number', 'contract_until', 'status', 'approval_status', 'contact_number',
+        'user_id', 'name', 'first_name', 'last_name', 'stall_number', 'contract_until', 'status', 'approval_status', 'contact_number',
         'email', 'residential_address', 'photo_path', 'market_section',
         'monthly_rent', 'billing_cycle', 'contract_start_date', 'contract_end_date',
     ];

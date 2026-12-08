@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Bill;
 use App\Models\Rental;
+use App\Models\User;
 use App\Models\Vendor;
 use App\Notifications\RentalBillSent;
 use Illuminate\Http\RedirectResponse;
@@ -60,7 +61,7 @@ class RentalBillingController extends Controller
 
         return view('admin.payments.rentals', [
             'rentals' => $rentals, 'rows' => $rows, 'billingDate' => $date,
-            'vendors' => Vendor::orderBy('name')->get(['id', 'name']),
+            'vendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get(['id', 'first_name', 'last_name']),
         ]);
     }
 
@@ -118,6 +119,9 @@ class RentalBillingController extends Controller
             $locked->billing_due_days = (int) $data['due_days'];
             $locked->save();
             $vendor->notify(new RentalBillSent($bill));
+            foreach (User::where('role', 'collector')->lazyById() as $collector) {
+                $collector->notify(new RentalBillSent($bill));
+            }
             $this->audit($request, $bill, 'bill_sent');
 
             return $bill;
@@ -140,6 +144,9 @@ class RentalBillingController extends Controller
             }
             $reminder = $locked->sent_at !== null;
             $locked->vendor->notify(new RentalBillSent($locked, $reminder));
+            foreach (User::where('role', 'collector')->lazyById() as $collector) {
+                $collector->notify(new RentalBillSent($locked, $reminder));
+            }
             $locked->update($reminder ? ['last_reminded_at' => now()] : ['sent_at' => now()]);
             $this->audit($request, $locked, $reminder ? 'bill_reminder_sent' : 'bill_sent');
         });

@@ -31,11 +31,9 @@
                 Vendor Details
             </h2>
 
-            <div class="form-field full">
-                <label for="name">
-                    Full legal name
-                </label>
-                <input id="name" name="name" value="{{ old('name') }}" placeholder="e.g. Jane Doe" required>
+            <div class="form-grid">
+                <div class="form-field"><label for="first_name">First name</label><input id="first_name" name="first_name" value="{{ old('first_name') }}" required></div>
+                <div class="form-field"><label for="last_name">Last name</label><input id="last_name" name="last_name" value="{{ old('last_name') }}" required></div>
             </div>
 
             <div class="form-grid">

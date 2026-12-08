@@ -24,22 +24,25 @@ return new class extends Migration
             $table->index(['support_request_id', 'created_at']);
         });
 
+        $vendorNameColumns = Schema::hasColumn('vendors', 'name')
+            ? ['vendors.name as vendor_name']
+            : ['vendors.first_name', 'vendors.last_name'];
+
         DB::table('support_requests')
             ->join('vendors', 'vendors.id', '=', 'support_requests.vendor_id')
             ->orderBy('support_requests.id')
-            ->select([
+            ->select([...[
                 'support_requests.id',
                 'support_requests.message',
                 'support_requests.created_at',
                 'support_requests.updated_at',
                 'vendors.user_id',
-                'vendors.name',
-            ])
+            ], ...$vendorNameColumns])
             ->each(function (object $supportRequest): void {
                 DB::table('support_messages')->insert([
                     'support_request_id' => $supportRequest->id,
                     'user_id' => $supportRequest->user_id,
-                    'sender_name' => $supportRequest->name,
+                    'sender_name' => $supportRequest->vendor_name ?? trim($supportRequest->first_name.' '.$supportRequest->last_name),
                     'sender_role' => 'vendor',
                     'body' => $supportRequest->message,
                     'created_at' => $supportRequest->created_at,

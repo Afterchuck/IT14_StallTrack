@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
@@ -31,17 +32,90 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AuthController extends Controller
 {
+    public function showCollectorLogin(): View
+    {
+        return view('auth.collector-login');
+    }
+
+    public function collectorLogin(Request $request): RedirectResponse
+    {
+        $credentials = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+            'password' => ['required', 'string', 'max:1024'],
+        ]);
+
+        if (! Auth::attempt([...$credentials, 'role' => 'collector'], $request->boolean('remember'))) {
+            return back()->withErrors([
+                'email' => 'These credentials do not belong to an active collector account.',
+            ])->onlyInput('email');
+        }
+
+        $request->session()->regenerate();
+
+        return redirect()->route('collector.dashboard');
+    }
+
     public function showLogin(): View
     {
         return view('auth.login');
+    }
+
+    public function showVendorPasswordSetup(Request $request): View|RedirectResponse
+    {
+        $user = User::query()->find($request->session()->get('vendor_password_setup_user_id'));
+        if (! $user?->must_set_password || $user->role !== 'vendor' || ! $user->vendor()->exists()) {
+            return redirect()->route('login')->withErrors(['email' => 'Enter the email address provided by market administration to begin account setup.']);
+        }
+
+        return view('auth.vendor-password-setup', ['email' => $user->email]);
+    }
+
+    public function completeVendorPasswordSetup(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'password' => ['required', 'string', 'confirmed', Password::min(12), function (string $attribute, mixed $value, \Closure $fail): void {
+                if (is_string($value) && strlen($value) > 72) {
+                    $fail('The password must be no more than 72 bytes.');
+                }
+            }],
+        ]);
+
+        $user = User::query()->find($request->session()->get('vendor_password_setup_user_id'));
+        if (! $user?->must_set_password || $user->role !== 'vendor' || ! $user->vendor()->exists()) {
+            $request->session()->forget('vendor_password_setup_user_id');
+
+            return redirect()->route('login')->withErrors(['email' => 'Your account setup session expired. Enter your email to try again.']);
+        }
+
+        $user->update([
+            'password' => Hash::make($validated['password']),
+            'must_set_password' => false,
+        ]);
+        $request->session()->forget('vendor_password_setup_user_id');
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return redirect()->route('vendor.dashboard')->with('success', 'Your password is ready. Welcome to StallTrack.');
     }
 
     public function login(Request $request): RedirectResponse
     {
         $credentials = $request->validate([
             'email' => ['required', 'string', 'email', 'max:255'],
-            'password' => ['required', 'string', 'max:1024'],
+            'password' => ['nullable', 'string', 'max:1024'],
         ]);
+
+        $user = User::query()->where('email', strtolower($credentials['email']))->first();
+        if ($user?->must_set_password && $user->role === 'vendor' && $user->vendor()->exists()) {
+            $request->session()->put('vendor_password_setup_user_id', $user->id);
+            $request->session()->regenerate();
+
+            return redirect()->route('vendor.password.setup');
+        }
+
+        if (blank($credentials['password'] ?? null)) {
+            return back()->withErrors(['password' => 'Enter your password to sign in.'])->onlyInput('email');
+        }
 
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
             return back()->withErrors([
@@ -63,9 +137,11 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->route($user->role === 'vendor'
-            ? 'vendor.dashboard'
-            : 'dashboard');
+        return redirect()->route(match ($user->role) {
+            'vendor' => 'vendor.dashboard',
+            'collector' => 'collector.dashboard',
+            default => 'dashboard',
+        });
     }
 
     public function showRegistration(): View
@@ -99,7 +175,6 @@ class AuthController extends Controller
             $user = User::create([
                 'first_name' => $validated['first_name'],
                 'last_name' => $validated['last_name'],
-                'name' => $validated['first_name'].' '.$validated['last_name'],
                 'email' => $validated['email'],
                 'mobile_number' => '+63'.$validated['mobile_number'],
                 'password' => Hash::make($validated['password']),
@@ -108,7 +183,8 @@ class AuthController extends Controller
 
             Vendor::create([
                 'user_id' => $user->id,
-                'name' => $user->name,
+                'first_name' => $user->first_name,
+                'last_name' => $user->last_name,
                 'email' => $user->email,
                 'contact_number' => $user->mobile_number,
                 'status' => 'Pending',
@@ -418,7 +494,8 @@ class AuthController extends Controller
     public function updateVendor(Request $request, Vendor $vendor): RedirectResponse
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'first_name' => ['required', 'string', 'max:255'],
+            'last_name' => ['required', 'string', 'max:255'],
             'stall_number' => ['nullable', 'string', 'max:20', 'exists:stalls,stall_number'],
             'contact_number' => ['nullable', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:255', 'unique:vendors,email,'.$vendor->id],
@@ -457,7 +534,8 @@ class AuthController extends Controller
             $vendor->update([...$validated, 'contract_until' => $validated['contract_end_date']]);
             Payment::where('vendor_id', $vendor->id)->update(['vendor_name' => $vendor->name]);
 
-            $vendor->user()->where('role', 'vendor')->update(['name' => $vendor->name]);
+            $vendorUser = $vendor->user()->where('role', 'vendor')->first();
+            $vendorUser?->update(['first_name' => $vendor->first_name, 'last_name' => $vendor->last_name]);
 
             if ($oldStallNumber && $oldStallNumber !== $vendor->stall_number) {
                 if (! Vendor::where('stall_number', $oldStallNumber)->where('id', '!=', $vendor->id)->where('status', 'Active')->exists()) {
@@ -536,9 +614,9 @@ class AuthController extends Controller
                 ]);
             }
 
-            if ($vendor->bills()->exists() || $vendor->payments()->exists() || $vendor->rentals()->exists()) {
+            if ($vendor->bills()->exists()) {
                 throw ValidationException::withMessages([
-                    'vendor' => 'This vendor has rental or payment history and cannot be deleted. Set the vendor to inactive instead.',
+                    'vendor' => 'This vendor has billing history and cannot be deleted. Set the vendor to inactive instead.',
                 ]);
             }
 
@@ -593,7 +671,8 @@ class AuthController extends Controller
 
         if ($search !== '') {
             $query->where(function ($vendorQuery) use ($search): void {
-                $vendorQuery->where('name', 'like', "%{$search}%")
+                $vendorQuery->where('first_name', 'like', "%{$search}%")
+                    ->orWhere('last_name', 'like', "%{$search}%")
                     ->orWhere('market_section', 'like', "%{$search}%")
                     ->orWhere('stall_number', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%");
@@ -630,7 +709,12 @@ class AuthController extends Controller
             ]);
         }
 
-        $vendors->getCollection()->loadCount(['bills', 'payments', 'rentals']);
+        $vendors->getCollection()->loadCount([
+            'bills',
+            'payments',
+            'rentals',
+            'rentals as active_rentals_count' => fn ($rentals) => $rentals->active(),
+        ]);
 
         return view('admin.vendors.index', [
             'vendors' => $vendors,
@@ -649,7 +733,10 @@ class AuthController extends Controller
         ]);
         $query = Stall::query()
             ->addSelect(['assigned_vendor_name' => Vendor::query()
-                ->select('name')
+                ->selectRaw(match (DB::connection()->getDriverName()) {
+                    'sqlite' => "TRIM(first_name || ' ' || last_name)",
+                    default => "TRIM(CONCAT(first_name, ' ', last_name))",
+                })
                 ->whereColumn('vendors.stall_number', 'stalls.stall_number')
                 ->latest('id')
                 ->limit(1)])
@@ -703,6 +790,83 @@ class AuthController extends Controller
         $this->recordActivity('created', $stall, "Created stall {$stall->stall_number}.");
 
         return redirect()->route('stalls')->with('success', "Stall {$stall->stall_number} registered successfully.");
+    }
+
+    public function stallImportTemplate(): StreamedResponse
+    {
+        $headers = ['Market Section', 'Location/Building', 'Stall Type', 'Length', 'Width', 'Rate per square meter', 'Initial Status'];
+
+        return response()->streamDownload(function () use ($headers): void {
+            $output = fopen('php://output', 'w');
+            fputcsv($output, $headers);
+            fclose($output);
+        }, 'stall-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function importStalls(Request $request): RedirectResponse
+    {
+        $request->validate(['stall_file' => ['required', 'file', 'mimes:csv,txt', 'max:10240']]);
+        $handle = fopen($request->file('stall_file')->getRealPath(), 'r');
+        $headers = fgetcsv($handle);
+        $expectedHeaders = ['market section', 'location/building', 'stall type', 'length', 'width', 'rate per square meter', 'initial status'];
+        $fieldNames = ['market_section', 'location', 'stall_type', 'length_m', 'width_m', 'rate_per_sqm', 'status'];
+
+        if (! is_array($headers)) {
+            fclose($handle);
+            throw ValidationException::withMessages(['stall_file' => 'The CSV file is empty or invalid.']);
+        }
+
+        $headers = array_map(fn ($header): string => strtolower(trim((string) $header)), $headers);
+        $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
+        if ($headers !== $expectedHeaders) {
+            fclose($handle);
+            throw ValidationException::withMessages(['stall_file' => 'The CSV columns must be exactly: '.implode(', ', $expectedHeaders).'. Download the template for the correct format.']);
+        }
+
+        $rows = [];
+        while (($values = fgetcsv($handle)) !== false) {
+            if (count(array_filter($values, fn ($value): bool => trim((string) $value) !== '')) === 0) {
+                continue;
+            }
+            if (count($values) > count($headers)) {
+                fclose($handle);
+                throw ValidationException::withMessages(['stall_file' => 'A CSV row contains more columns than the header.']);
+            }
+            $rows[] = array_combine($fieldNames, array_pad(array_slice($values, 0, count($fieldNames)), count($fieldNames), ''));
+        }
+        fclose($handle);
+
+        if ($rows === []) {
+            throw ValidationException::withMessages(['stall_file' => 'The CSV has no stall rows to import.']);
+        }
+
+        foreach ($rows as $index => $row) {
+            $row = array_map(fn ($value) => trim((string) $value) === '' ? null : trim((string) $value), $row);
+            $validator = Validator::make($row, [
+                'market_section' => ['required', 'string', 'max:100'],
+                'location' => ['nullable', 'string', 'max:255'],
+                'stall_type' => ['nullable', 'string', 'max:50'],
+                'length_m' => ['required', 'numeric', 'min:0.01', 'max:999999.99'],
+                'width_m' => ['required', 'numeric', 'min:0.01', 'max:999999.99'],
+                'rate_per_sqm' => ['required', 'numeric', 'min:0', 'max:99999999.99'],
+                'status' => ['required', 'in:Available,Occupied,Inactive'],
+            ]);
+
+            if ($validator->fails()) {
+                throw ValidationException::withMessages(['stall_file' => 'Row '.($index + 2).': '.$validator->errors()->first()]);
+            }
+            $row['stall_number'] = null;
+            $rows[$index] = $this->calculateStallRate($row);
+        }
+
+        DB::transaction(function () use ($rows): void {
+            foreach ($rows as $row) {
+                $stall = $this->createStallWithUniqueNumber($row);
+                $this->recordActivity('created', $stall, "Imported stall {$stall->stall_number}.");
+            }
+        });
+
+        return redirect()->route('stalls')->with('success', count($rows).' stalls imported successfully.');
     }
 
     /**
@@ -825,7 +989,7 @@ class AuthController extends Controller
             $search = trim((string) $request->input('search'));
             $query->where(function ($rentalQuery) use ($search): void {
                 $rentalQuery->where('contract_number', 'like', "%{$search}%")
-                    ->orWhereHas('vendor', fn ($vendorQuery) => $vendorQuery->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('vendor', fn ($vendorQuery) => $vendorQuery->where('first_name', 'like', "%{$search}%")->orWhere('last_name', 'like', "%{$search}%"))
                     ->orWhereHas('stall', fn ($stallQuery) => $stallQuery->where('stall_number', 'like', "%{$search}%"));
             });
         }
@@ -844,8 +1008,8 @@ class AuthController extends Controller
             'rentals' => $query->paginate(10)->withQueryString(),
             'rentalCounts' => $rentalCounts,
             'expiringSoonCount' => Rental::expiringSoon()->count(),
-            'vendors' => Vendor::whereDoesntHave('rentals', fn ($query) => $query->active())->orderBy('name')->get(),
-            'allVendors' => Vendor::orderBy('name')->get(),
+            'vendors' => Vendor::whereDoesntHave('rentals', fn ($query) => $query->active())->orderBy('last_name')->orderBy('first_name')->get(),
+            'allVendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get(),
             'stalls' => Stall::orderBy('stall_number')->get(),
             'availableStalls' => Stall::where('status', 'Available')
                 ->whereDoesntHave('rentals', fn ($query) => $query->active())
@@ -984,7 +1148,8 @@ class AuthController extends Controller
     public function storeVendor(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'first_name' => ['required', 'string', 'max:255'],
+            'last_name' => ['required', 'string', 'max:255'],
             'contact_number' => ['nullable', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:255'],
             'residential_address' => ['nullable', 'string', 'max:1000'],
@@ -1008,6 +1173,106 @@ class AuthController extends Controller
         return redirect()->route('vendors.index')->with('success', "Vendor {$vendor->name} added successfully.");
     }
 
+    public function vendorImportTemplate(): StreamedResponse
+    {
+        $headers = ['first_name', 'last_name', 'email', 'mobile_number'];
+
+        return response()->streamDownload(function () use ($headers): void {
+            $output = fopen('php://output', 'w');
+            fputcsv($output, $headers);
+            fclose($output);
+        }, 'vendor-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function importVendors(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'vendor_file' => ['required', 'file', 'mimes:csv,txt', 'max:10240'],
+        ]);
+
+        $handle = fopen($request->file('vendor_file')->getRealPath(), 'r');
+        $headers = fgetcsv($handle);
+        $expectedHeaders = ['first_name', 'last_name', 'email', 'mobile_number'];
+
+        if (! is_array($headers)) {
+            fclose($handle);
+            throw ValidationException::withMessages(['vendor_file' => 'The CSV file is empty or invalid.']);
+        }
+
+        $headers = array_map(fn ($header): string => strtolower(trim((string) $header)), $headers);
+        $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
+        if ($headers !== $expectedHeaders) {
+            fclose($handle);
+            throw ValidationException::withMessages(['vendor_file' => 'The CSV columns must be exactly: '.implode(', ', $expectedHeaders).'. Download the template for the correct format.']);
+        }
+
+        $rows = [];
+        while (($values = fgetcsv($handle)) !== false) {
+            if (count(array_filter($values, fn ($value): bool => trim((string) $value) !== '')) === 0) {
+                continue;
+            }
+            if (count($values) > count($headers)) {
+                fclose($handle);
+                throw ValidationException::withMessages(['vendor_file' => 'A CSV row contains more columns than the header.']);
+            }
+            $rows[] = array_combine($headers, array_pad(array_slice($values, 0, count($headers)), count($headers), ''));
+        }
+        fclose($handle);
+
+        if ($rows === []) {
+            throw ValidationException::withMessages(['vendor_file' => 'The CSV has no vendor rows to import.']);
+        }
+
+        $emails = [];
+        foreach ($rows as $index => $row) {
+            $row = array_map(fn ($value) => trim((string) $value) === '' ? null : trim((string) $value), $row);
+            $row['email'] = strtolower((string) $row['email']);
+            $validator = Validator::make($row, [
+                'first_name' => ['required', 'string', 'max:255'],
+                'last_name' => ['required', 'string', 'max:255'],
+                'email' => ['required', 'email', 'max:255'],
+                'mobile_number' => ['required', 'regex:/^[0-9]{10}$/'],
+            ]);
+
+            if ($validator->fails()) {
+                throw ValidationException::withMessages(['vendor_file' => 'Row '.($index + 2).': '.$validator->errors()->first()]);
+            }
+            if (in_array($row['email'], $emails, true)
+                || User::query()->whereRaw('LOWER(email) = ?', [$row['email']])->exists()
+                || Vendor::query()->whereRaw('LOWER(email) = ?', [$row['email']])->exists()) {
+                throw ValidationException::withMessages(['vendor_file' => 'Row '.($index + 2).': this email is already assigned to an account or vendor.']);
+            }
+            $emails[] = $row['email'];
+            $rows[$index] = $row;
+        }
+
+        DB::transaction(function () use ($rows): void {
+            foreach ($rows as $row) {
+                $user = User::create([
+                    'first_name' => $row['first_name'],
+                    'last_name' => $row['last_name'],
+                    'email' => $row['email'],
+                    'mobile_number' => '+63'.$row['mobile_number'],
+                    'password' => bin2hex(random_bytes(32)),
+                    'must_set_password' => true,
+                    'role' => 'vendor',
+                ]);
+
+                Vendor::create([
+                    'user_id' => $user->id,
+                    'first_name' => $row['first_name'],
+                    'last_name' => $row['last_name'],
+                    'email' => $row['email'],
+                    'contact_number' => '+63'.$row['mobile_number'],
+                    'status' => 'Active',
+                    'approval_status' => 'Approved',
+                ]);
+            }
+        });
+
+        return redirect()->route('vendors.index')->with('success', count($rows).' vendors imported successfully.');
+    }
+
     public function payments(): View
     {
         return view('admin.payments.index', ['payments' => Payment::latest('paid_at')->get(), 'active' => 'payments']);
@@ -1015,7 +1280,7 @@ class AuthController extends Controller
 
     public function createPayment(): View
     {
-        return view('admin.payments.create', ['vendors' => Vendor::orderBy('name')->get()]);
+        return view('admin.payments.create', ['vendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get()]);
     }
 
     public function storePayment(Request $request): RedirectResponse
@@ -1079,13 +1344,22 @@ class AuthController extends Controller
             ->when($request->filled('section'), fn ($query) => $query->whereHas('vendor', fn ($vendors) => $vendors->where('market_section', $request->input('section'))))
             ->when($request->filled('from'), fn ($query) => $query->whereDate('paid_at', '>=', $request->input('from')))
             ->when($request->filled('to'), fn ($query) => $query->whereDate('paid_at', '<=', $request->input('to')))
-            ->orderBy('paid_at')->get(['amount', 'paid_at']);
+            ->orderBy('paid_at')->get(['amount', 'paid_at', 'payment_method']);
+        $dailyCollections = Payment::query()->where('status', 'Paid')->whereNull('reversed_at')
+            ->when($request->filled('section'), fn ($query) => $query->whereHas('vendor', fn ($vendors) => $vendors->where('market_section', $request->input('section'))))
+            ->orderBy('paid_at')->get(['amount', 'paid_at', 'payment_method'])
+            ->groupBy(fn (Payment $payment): string => $payment->paid_at->format('Y-m-d'))
+            ->map(fn ($dayPayments): array => [
+                'cash' => (float) $dayPayments->where('payment_method', 'Cash')->sum('amount'),
+                'digital' => (float) $dayPayments->whereIn('payment_method', ['Bank transfer', 'GCash', 'Maya'])->sum('amount'),
+                'other' => (float) $dayPayments->reject(fn (Payment $payment): bool => in_array($payment->payment_method, ['Cash', 'Bank transfer', 'GCash', 'Maya'], true))->sum('amount'),
+            ]);
         $activity = ActivityLog::with('user')
             ->when($request->filled('search'), fn ($query) => $query->where(function ($logs) use ($request): void {
                 $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($request->input('search'))).'%';
                 $logs->whereRaw("description LIKE ? ESCAPE '!'", [$term])
                     ->orWhereRaw("action LIKE ? ESCAPE '!'", [$term])
-                    ->orWhereHas('user', fn ($users) => $users->whereRaw("name LIKE ? ESCAPE '!'", [$term]));
+                    ->orWhereHas('user', fn ($users) => $users->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term]));
             }))
             ->when($request->filled('action'), fn ($query) => $query->where('action', $request->input('action')))
             ->when($request->filled('from'), fn ($query) => $query->whereDate('created_at', '>=', $request->input('from')))
@@ -1104,6 +1378,9 @@ class AuthController extends Controller
                 'inactive' => $stalls->where('status', 'Inactive')->count(),
             ],
             'paidIncome' => $payments->sum('amount'),
+            'cashCollected' => $payments->where('payment_method', 'Cash')->sum('amount'),
+            'digitalCollected' => $payments->whereIn('payment_method', ['Bank transfer', 'GCash', 'Maya'])->sum('amount'),
+            'otherCollected' => $payments->reject(fn (Payment $payment): bool => in_array($payment->payment_method, ['Cash', 'Bank transfer', 'GCash', 'Maya'], true))->sum('amount'),
             'outstandingBalance' => (clone $bills)->sum('amount') - (clone $bills)->sum('paid_amount'),
             'sections' => Stall::distinct()->orderBy('market_section')->pluck('market_section'),
             'actions' => ActivityLog::distinct()->orderBy('action')->pluck('action'),
@@ -1115,6 +1392,7 @@ class AuthController extends Controller
             ])->values(),
             'monthlyIncome' => $payments->groupBy(fn (Payment $payment): string => $payment->paid_at->format('M Y'))
                 ->map(fn ($monthPayments): float => (float) $monthPayments->sum('amount')),
+            'dailyCollections' => $dailyCollections,
             'recentActivity' => $activity->latest()->latest('id')->paginate(10)->withQueryString(),
         ]);
     }

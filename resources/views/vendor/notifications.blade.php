@@ -24,7 +24,6 @@
                     <p class="mt-2">Stall {{ $notification->data['stall_number'] }} &middot; {{ $notification->data['period'] }}</p>
                     <p class="mt-2 font-semibold">Amount to pay when sent: PHP {{ number_format((float) $notification->data['balance'], 2) }} &middot; Due {{ $notification->data['due_date'] }}</p>
                 @endif
-
                 <form method="POST" action="{{ route('vendor.notifications.read', $notification->id) }}" class="mt-4">
                     @csrf
                     <button type="submit" class="rounded-md bg-[#087e69] px-4 py-2 text-sm font-semibold text-white">Open {{ isset($notification->data['support_request_id']) ? 'conversation' : (in_array($notification->data['kind'] ?? null, ['e_wallet_payment_submitted', 'e_wallet_payment_verified'], true) ? 'payment status' : 'bill') }}{{ $notification->read_at ? '' : ' & mark as read' }}</button>

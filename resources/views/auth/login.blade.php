@@ -73,7 +73,8 @@
                     </div>
                 @endif
 
-                <form method="POST" action="{{ route('login.store') }}" class="mt-8 grid gap-5">
+                <p class="mt-6 text-sm text-[#718078]">Imported vendor? Enter the email provided by market administration and leave the password blank to set up your account.</p>
+                <form method="POST" action="{{ route('login.store') }}" class="mt-5 grid gap-5">
                     @csrf
                     <div class="grid gap-2">
                         <label class="text-sm font-semibold text-[#34463d]" for="email">Email address</label>
@@ -96,7 +97,7 @@
                                 <rect x="4" y="10" width="16" height="11" rx="2" stroke="currentColor" stroke-width="1.7" />
                                 <path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
                             </svg>
-                            <input class="h-12 w-full rounded-lg border border-[#d7e2dc] bg-[#fbfdfc] py-0 pr-16 pl-11 text-sm text-[#23352c] placeholder:text-[#a1ada6] outline-none transition focus:border-[#087b59] focus:bg-white focus:ring-4 focus:ring-[#087b59]/10" id="password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+                            <input class="h-12 w-full rounded-lg border border-[#d7e2dc] bg-[#fbfdfc] py-0 pr-16 pl-11 text-sm text-[#23352c] placeholder:text-[#a1ada6] outline-none transition focus:border-[#087b59] focus:bg-white focus:ring-4 focus:ring-[#087b59]/10" id="password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password">
                             <button type="button" class="password-toggle absolute inset-y-0 right-3 my-auto rounded px-1 text-xs font-semibold text-[#087b59] hover:text-[#055a41] focus:outline-none focus:ring-2 focus:ring-[#087b59]/30" data-target="password" aria-label="Show password" aria-pressed="false">Show</button>
                         </div>
                     </div>

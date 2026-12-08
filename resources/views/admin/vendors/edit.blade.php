@@ -3,7 +3,8 @@
     <section class="page-heading"><h1>Edit Vendor Details</h1><p>Update the vendor profile and their linked stall and rental information.</p></section>
     @if ($errors->any())<div class="form-alert">Please correct the highlighted fields.</div>@endif
     <section class="form-panel max-w-4xl"><form class="portal-form" method="POST" action="{{ route('vendors.update', $vendor) }}">@csrf @method('PUT')
-        <div class="form-grid"><label class="field">Full name<input name="name" value="{{ old('name', $vendor->name) }}" required></label><label class="field">Email<input name="email" type="email" value="{{ old('email', $vendor->email) }}"></label></div>
+        <div class="form-grid"><label class="field">First name<input name="first_name" value="{{ old('first_name', $vendor->first_name) }}" required></label><label class="field">Last name<input name="last_name" value="{{ old('last_name', $vendor->last_name) }}" required></label></div>
+        <label class="field">Email<input name="email" type="email" value="{{ old('email', $vendor->email) }}"></label>
         <div class="form-grid"><label class="field">Contact number<input name="contact_number" value="{{ old('contact_number', $vendor->contact_number) }}"></label><label class="field">Status<select name="status"><option value="Active" @selected(old('status', $vendor->status) === 'Active')>Active</option><option value="Inactive" @selected(old('status', $vendor->status) === 'Inactive')>Inactive</option></select></label></div>
         <label class="field">Residential address<textarea name="residential_address">{{ old('residential_address', $vendor->residential_address) }}</textarea></label>
         <div class="form-grid">

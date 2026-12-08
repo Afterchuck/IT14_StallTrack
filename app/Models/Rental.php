@@ -95,7 +95,7 @@ class Rental extends Model
         $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($search)).'%';
 
         return $query->where(fn (Builder $rentals) => $rentals->whereRaw("contract_number LIKE ? ESCAPE '!'", [$term])
-            ->orWhereHas('vendor', fn (Builder $vendors) => $vendors->whereRaw("name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
+            ->orWhereHas('vendor', fn (Builder $vendors) => $vendors->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
             ->orWhereHas('stall', fn (Builder $stalls) => $stalls->whereRaw("stall_number LIKE ? ESCAPE '!'", [$term])->orWhereRaw("market_section LIKE ? ESCAPE '!'", [$term])));
     }
 
