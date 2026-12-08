@@ -1,7 +1,7 @@
 <x-layouts.vendor title="Vendor Dashboard">
     @php
         $vendorPayments = $payments ?? collect();
-        $firstName = explode(' ', auth()->user()->name)[0];
+        $firstName = auth()->user()->first_name;
         $currentBalance = $bills->sum(fn ($bill) => (float) $bill->balance);
         $nextDueBill = $bills->first();
     @endphp

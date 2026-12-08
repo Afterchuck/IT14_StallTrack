@@ -26,6 +26,8 @@ Admins can access the market management system, including:
 - Stall creation and management
 - Rental contract management
 - Bills and payment collections
+- Payment method configuration for GCash and Maya
+- Vendor payment submission review and uploaded proof
 - Rental billing and bill notifications
 - Due-date monitoring
 - Reports and activity logs
@@ -83,6 +85,7 @@ IMPORTANT CONTROLLERS
 AuthController.php              Login, registration, dashboards, vendors,
                                 stalls, rentals, payments, and reports
 BillingController.php           Bills, payments, receipts, and reversals
+AdminPaymentMethodController.php GCash and Maya settings and QR uploads
 RentalBillingController.php     Rental billing and bill notifications
 AdminSupportController.php      Admin support inbox
 VendorSupportController.php     Vendor support requests
@@ -98,6 +101,7 @@ Stall.php                       Stall records
 Rental.php                      Rental contracts
 Bill.php                        Bills and outstanding balances
 Payment.php                     Payments and receipts
+PaymentChannel.php              Admin-configured e-wallet receiving channels
 Announcement.php                Market announcements
 SupportRequest.php              Support requests
 ActivityLog.php                 Activity history
@@ -119,6 +123,9 @@ GET  /vendors                   Vendor directory
 GET  /stalls                    Stall management
 GET  /rentals                   Rental contracts
 GET  /payments                  Billing and collections
+GET  /payment-methods           Configure GCash and Maya receiving channels
+PUT  /payment-methods           Save receiving details and QR images
+GET  /payments/{payment}/proof  View a submitted payment proof (admin only)
 GET  /rental-billing            Rental billing
 GET  /due-dates                 Due-date monitoring
 GET  /reports                   Reports and activity logs
@@ -154,6 +161,49 @@ The collector workspace now includes a vendor detail workflow:
 The collector pages read live records from the vendors, stalls, rentals, bills,
 and payments tables. No temporary vendor names or sample payment amounts are
 used in the collector interface.
+
+
+LATEST ADMIN ADDITIONS
+----------------------
+
+Collections and billing
+~~~~~~~~~~~~~~~~~~~~~~~
+- The Collections page summarizes monthly billed amounts, cash and digital
+  collections, and overdue balances.
+- Admins can search and filter the vendor list by name, stall type, and contract
+  status, export the table to CSV, and open a vendor's current bill.
+- Payment receipts show the recorded method, status, reference, linked bill, and
+  submitted proof when available. Receipt status and bill assignment can be
+  filtered separately.
+- A manual exception bill form is available for shortened billing periods or
+  legacy rentals. Regular rent billing remains in Rental billing.
+
+Payment methods
+~~~~~~~~~~~~~~~
+- The Payment Methods page is linked from Collections and is restricted to
+  admins.
+- Admins can enable or disable GCash and Maya, set the merchant name, receiving
+  number, payment instructions, upload a QR image, and select the default
+  checkout channel.
+- Channel settings are stored in the `payment_channels` table. QR images are
+  saved to public storage and previewed on the settings page.
+
+Vendor payment submissions
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+- Approved vendors can submit a payment against an outstanding bill, select
+  GCash or Maya, and upload a payment reference or proof image.
+- Submitted payments remain pending until Market Administration reviews them.
+- Admins can view submitted proof from the payment receipts table and bill
+  detail page, then apply the receipt to its bill to update the paid balance.
+  Proof files use private storage and an admin-only route.
+- Vendor payment history and downloadable receipts include submission status
+  and the related bill.
+
+Reports
+~~~~~~~
+- The report page provides Weeks, Months, and Yearly timeframe controls for its
+  collection graph and totals.
+- Date and activity filters update the displayed report data in the browser.
 
 
 COLLECTOR ACCESS

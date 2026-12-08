@@ -7,13 +7,13 @@ use App\Models\Payment;
 use App\Models\Rental;
 use App\Models\Stall;
 use App\Models\Vendor;
+use App\Notifications\CollectionRecorded;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
-use App\Notifications\CollectionRecorded;
 
 class CollectorController extends Controller
 {
@@ -101,7 +101,7 @@ class CollectorController extends Controller
             ->active()
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
-                    $query->whereHas('vendor', fn (Builder $vendors) => $vendors->where('name', 'like', "%{$search}%"))
+                    $query->whereHas('vendor', fn (Builder $vendors) => $vendors->where('first_name', 'like', "%{$search}%")->orWhere('last_name', 'like', "%{$search}%"))
                         ->orWhereHas('stall', fn (Builder $stalls) => $stalls->where('stall_number', 'like', "%{$search}%"));
                 });
             })

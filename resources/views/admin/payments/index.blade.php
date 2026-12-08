@@ -72,17 +72,53 @@
             <label class="field">Assignment<select name="assignment"><option value="">All receipts</option><option value="linked" @selected(request('assignment') === 'linked')>Linked to bill</option><option value="unassigned" @selected(request('assignment') === 'unassigned')>Unassigned</option></select></label>
             <button class="app-btn-primary" type="submit">Filter receipts</button>
         </form>
-        <div class="vendor-directory-scroll"><table class="vendor-directory-table">
-            <thead><tr><th>Vendor</th><th>Receipt</th><th>Amount</th><th>Date</th><th>Method</th><th>Reference / proof</th><th>Status</th><th>Bill</th></tr></thead>
-            <tbody>@forelse ($receipts as $payment)
-                <tr>
-                    <td>{{ $payment->vendor_name }}</td><td>{{ $payment->receipt_number }}</td><td>₱{{ number_format((float) $payment->amount, 2) }}</td><td>{{ $payment->paid_at->format('M d, Y') }}</td><td>{{ $payment->payment_method ?: 'Unspecified' }}</td>
-                    <td>{{ $payment->reference_number ?: '—' }}@if ($payment->proof_path)<small><a href="{{ route('payments.proof', $payment) }}" target="_blank" rel="noopener">View proof</a></small>@endif</td>
-                    <td>{{ $payment->status === 'Paid' ? 'Confirmed' : ($payment->status === 'Recorded' ? 'Pending review' : $payment->status) }}</td>
-                    <td>@if ($payment->bill)<a href="{{ route('bills.show', $payment->bill) }}">#{{ $payment->bill_id }} · {{ $payment->bill->stall_number }}</a>@elseif ($payment->submissionBill)<a href="{{ route('bills.show', $payment->submissionBill) }}">Review bill #{{ $payment->submission_bill_id }}</a>@else Unassigned @endif</td>
-                </tr>
-            @empty<tr><td colspan="8">No receipts match these filters.</td></tr>@endforelse</tbody>
-        </table></div>
+
+        <div class="vendor-directory-scroll">
+            <table class="vendor-directory-table">
+                <thead>
+                    <tr>
+                        <th>Vendor</th>
+                        <th>Receipt</th>
+                        <th>Amount</th>
+                        <th>Date</th>
+                        <th>Method</th>
+                        <th>Reference / proof</th>
+                        <th>Status</th>
+                        <th>Bill</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($receipts as $payment)
+                        <tr>
+                            <td>{{ $payment->vendor_name }}</td>
+                            <td>{{ $payment->receipt_number }}</td>
+                            <td>₱{{ number_format((float) $payment->amount, 2) }}</td>
+                            <td>{{ $payment->paid_at->format('M d, Y') }}</td>
+                            <td>{{ $payment->payment_method ?: 'Unspecified' }}</td>
+                            <td>
+                                {{ $payment->reference_number ?: '—' }}
+                                @if ($payment->proof_path)
+                                    <small><a href="{{ route('payments.proof', $payment) }}" target="_blank" rel="noopener">View proof</a></small>
+                                @endif
+                            </td>
+                            <td>{{ $payment->status === 'Paid' ? 'Confirmed' : ($payment->status === 'Recorded' ? 'Pending review' : $payment->status) }}</td>
+                            <td>
+                                @if ($payment->bill)
+                                    <a href="{{ route('bills.show', $payment->bill) }}">#{{ $payment->bill_id }} · {{ $payment->bill->stall_number }}</a>
+                                @elseif ($payment->submissionBill)
+                                    <a href="{{ route('bills.show', $payment->submissionBill) }}">Review bill #{{ $payment->submission_bill_id }}</a>
+                                @else
+                                    Unassigned
+                                @endif
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="8">No receipts match these filters.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
         {{ $receipts->links() }}
     </section>
 </x-layouts.admin>

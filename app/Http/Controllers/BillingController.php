@@ -55,12 +55,12 @@ class BillingController extends Controller
             $query->where(fn ($bills) => $bills->whereRaw("vendor_name LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("stall_number LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("contract_number LIKE ? ESCAPE '!'", [$term])
-                ->orWhereHas('vendor', fn ($vendors) => $vendors->whereRaw("name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
+                ->orWhereHas('vendor', fn ($vendors) => $vendors->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
                 ->orWhereHas('payments', fn ($receipts) => $receipts->whereRaw("receipt_number LIKE ? ESCAPE '!'", [$term])));
             $payments->where(fn ($receipts) => $receipts->whereRaw("vendor_name LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("receipt_number LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("reference_number LIKE ? ESCAPE '!'", [$term])
-                ->orWhereHas('vendor', fn ($vendors) => $vendors->whereRaw("name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
+                ->orWhereHas('vendor', fn ($vendors) => $vendors->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
                 ->orWhereHas('bill', fn ($bills) => $bills->whereRaw("stall_number LIKE ? ESCAPE '!'", [$term])->orWhereRaw("contract_number LIKE ? ESCAPE '!'", [$term])));
         }
         if ($request->filled('method')) {
@@ -104,11 +104,12 @@ class BillingController extends Controller
         $collectionVendorsQuery = Vendor::query()->with([
             'rentals' => fn ($rentals) => $rentals->with('stall')->orderByDesc('id'),
             'bills' => fn ($bills) => $bills->outstanding()->orderBy('due_date')->orderByDesc('id'),
-        ])->orderBy('name');
+        ])->orderBy('last_name')->orderBy('first_name');
         $vendorSearch = trim((string) $request->input('vendor_search', ''));
         $collectionVendorsQuery
             ->when($vendorSearch !== '', fn ($vendors) => $vendors->where(function ($vendors) use ($vendorSearch): void {
-                $vendors->where('name', 'like', '%'.$vendorSearch.'%')
+                $vendors->where('first_name', 'like', '%'.$vendorSearch.'%')
+                    ->orWhere('last_name', 'like', '%'.$vendorSearch.'%')
                     ->orWhere('email', 'like', '%'.$vendorSearch.'%')
                     ->orWhere('contact_number', 'like', '%'.$vendorSearch.'%')
                     ->orWhere('stall_number', 'like', '%'.$vendorSearch.'%')
@@ -137,7 +138,7 @@ class BillingController extends Controller
 
         return view('admin.payments.index', [
             'bills' => $query->paginate(10)->withQueryString(),
-            'vendors' => Vendor::orderBy('name')->get(['id', 'name', 'stall_number', 'monthly_rent', 'billing_cycle']),
+            'vendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get(['id', 'first_name', 'last_name', 'stall_number', 'monthly_rent', 'billing_cycle']),
             'rentals' => Rental::with(['vendor', 'stall'])->orderBy('vendor_id')->get(),
             'balanceTotal' => (clone $summaryQuery)->sum('amount') - (clone $summaryQuery)->sum('paid_amount'),
             'paidTotal' => (clone $payments)->where('status', 'Paid')->whereNull('reversed_at')->sum('amount'),
