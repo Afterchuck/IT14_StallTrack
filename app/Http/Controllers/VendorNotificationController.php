@@ -34,6 +34,20 @@ class VendorNotificationController extends Controller
             return redirect()->route('vendor.support');
         }
 
+        if (($notice->data['kind'] ?? null) === 'e_wallet_payment_verified') {
+            $vendor->payments()->findOrFail($notice->data['payment_id']);
+            $notice->markAsRead();
+
+            return redirect()->route('vendor.payments');
+        }
+
+        if (($notice->data['kind'] ?? null) === 'e_wallet_payment_submitted') {
+            $vendor->payments()->findOrFail($notice->data['payment_id']);
+            $notice->markAsRead();
+
+            return redirect()->route('vendor.payment.submitted', $notice->data['payment_id']);
+        }
+
         $bill = $vendor->bills()->findOrFail($notice->data['bill_id']);
         $notice->markAsRead();
 

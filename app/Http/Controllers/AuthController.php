@@ -11,6 +11,7 @@ use App\Models\Rental;
 use App\Models\Stall;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Notifications\EWalletPaymentSubmitted;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -345,7 +346,7 @@ class AuthController extends Controller
         $eWalletProviders = $paymentChannels->pluck('provider')->all();
 
         $validated = $request->validate([
-            'bill_id' => ['required', 'integer'],
+            'bill_id' => [Rule::requiredIf(fn (): bool => $request->input('payment_method') === 'Cash'), 'nullable', 'integer'],
             'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'payment_method' => ['required', 'string', Rule::in(['Cash', ...$eWalletProviders])],
@@ -363,10 +364,14 @@ class AuthController extends Controller
 
         try {
             $payment = DB::transaction(function () use ($validated, $vendor, $proofPath): Payment {
-                $bill = Bill::where('vendor_id', $vendor->id)->outstanding()->lockForUpdate()->findOrFail($validated['bill_id']);
+                $bill = null;
 
-                if (Bill::cents((string) $validated['amount']) > Bill::cents($bill->balance)) {
-                    throw ValidationException::withMessages(['amount' => 'The submitted amount cannot be more than the bill balance.']);
+                if ($validated['bill_id'] ?? null) {
+                    $bill = Bill::where('vendor_id', $vendor->id)->outstanding()->lockForUpdate()->findOrFail($validated['bill_id']);
+
+                    if (Bill::cents((string) $validated['amount']) > Bill::cents($bill->balance)) {
+                        throw ValidationException::withMessages(['amount' => 'The submitted amount cannot be more than the bill balance.']);
+                    }
                 }
 
                 return Payment::create([
@@ -377,7 +382,7 @@ class AuthController extends Controller
                     'payment_method' => $validated['payment_method'],
                     'reference_number' => $validated['reference_number'] ?? null,
                     'proof_path' => $proofPath,
-                    'submission_bill_id' => $bill->id,
+                    'submission_bill_id' => $validated['payment_method'] === 'Cash' ? $bill?->id : null,
                     'status' => 'Recorded',
                     'notes' => $validated['payment_method'] === 'Cash'
                         ? 'Vendor will pay cash to Market Administration for confirmation.'
@@ -390,6 +395,10 @@ class AuthController extends Controller
             }
 
             throw $exception;
+        }
+
+        if ($payment->payment_method !== 'Cash') {
+            $vendor->notify(new EWalletPaymentSubmitted($payment));
         }
 
         return redirect()->route('vendor.payment.submitted', $payment);

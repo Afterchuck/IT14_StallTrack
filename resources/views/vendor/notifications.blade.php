@@ -10,6 +10,12 @@
                 </div>
                 @if (isset($notification->data['support_request_id']))
                     <p class="mt-2 text-sm text-slate-600">{{ $notification->data['subject'] }}</p>
+                @elseif (($notification->data['kind'] ?? null) === 'e_wallet_payment_submitted')
+                    <p class="mt-2 font-semibold text-amber-700">Payment being verified: PHP {{ number_format((float) $notification->data['amount'], 2) }} via {{ $notification->data['payment_method'] }}</p>
+                    <p class="mt-1 text-sm text-slate-500">Reference {{ $notification->data['reference_number'] }} was submitted to Market Administration for review.</p>
+                @elseif (($notification->data['kind'] ?? null) === 'e_wallet_payment_verified')
+                    <p class="mt-2 font-semibold text-emerald-700">Payment successful: PHP {{ number_format((float) $notification->data['amount'], 2) }} via {{ $notification->data['payment_method'] }}</p>
+                    <p class="mt-1 text-sm text-slate-500">Reference {{ $notification->data['reference_number'] }} was verified by Market Administration.</p>
                 @elseif (($notification->data['kind'] ?? null) === 'collection_recorded')
                     <p class="mt-2">Stall {{ $notification->data['stall_number'] }} &middot; {{ $notification->data['period'] }}</p>
                     <p class="mt-2 font-semibold text-emerald-700">Payment received: PHP {{ number_format((float) $notification->data['amount_paid'], 2) }} via {{ $notification->data['method'] }}</p>
@@ -21,7 +27,7 @@
 
                 <form method="POST" action="{{ route('vendor.notifications.read', $notification->id) }}" class="mt-4">
                     @csrf
-                    <button type="submit" class="rounded-md bg-[#087e69] px-4 py-2 text-sm font-semibold text-white">Open {{ isset($notification->data['support_request_id']) ? 'conversation' : 'bill' }}{{ $notification->read_at ? '' : ' & mark as read' }}</button>
+                    <button type="submit" class="rounded-md bg-[#087e69] px-4 py-2 text-sm font-semibold text-white">Open {{ isset($notification->data['support_request_id']) ? 'conversation' : (in_array($notification->data['kind'] ?? null, ['e_wallet_payment_submitted', 'e_wallet_payment_verified'], true) ? 'payment status' : 'bill') }}{{ $notification->read_at ? '' : ' & mark as read' }}</button>
                 </form>
             </article>
         @empty
