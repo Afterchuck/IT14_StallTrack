@@ -919,8 +919,9 @@ class AuthController extends Controller
             $isAssignedToVendor = Vendor::query()
                 ->where('stall_number', $lockedStall->stall_number)
                 ->exists();
+            $hasActiveRental = $lockedStall->rentals()->active()->exists();
 
-            if ($validated['status'] === 'Available' && $isAssignedToVendor) {
+            if ($validated['status'] === 'Available' && ($isAssignedToVendor || $hasActiveRental)) {
                 throw ValidationException::withMessages([
                     'status' => 'Unassign the vendor from this stall before setting it to available.',
                 ]);

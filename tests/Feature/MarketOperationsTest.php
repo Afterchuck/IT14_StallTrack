@@ -147,6 +147,25 @@ class MarketOperationsTest extends TestCase
         ]);
     }
 
+    public function test_admin_cannot_mark_a_stall_available_while_it_has_an_active_rental(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $vendor = Vendor::factory()->create(['stall_number' => null]);
+        $stall = Stall::factory()->create(['status' => 'Occupied']);
+        Rental::factory()->for($vendor)->for($stall)->create(['status' => 'Active']);
+
+        $this->actingAs($admin)->put(route('stalls.update', $stall), [
+            'stall_number' => $stall->stall_number,
+            'market_section' => $stall->market_section,
+            'length_m' => '2.00',
+            'width_m' => '2.00',
+            'rate_per_sqm' => '100.00',
+            'status' => 'Available',
+        ])->assertSessionHasErrors('status');
+
+        $this->assertSame('Occupied', $stall->fresh()->status);
+    }
+
     public function test_admin_cannot_save_a_stall_when_the_calculated_rate_exceeds_the_supported_amount(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
