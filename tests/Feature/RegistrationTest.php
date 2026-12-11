@@ -25,7 +25,8 @@ class RegistrationTest extends TestCase
         $response->assertSessionHas('status', 'Your account has been created and is awaiting admin approval.');
         $this->assertGuest();
         $this->assertDatabaseHas('users', [
-            'name' => 'Maria Clara Del Rosario',
+            'first_name' => 'Maria Clara',
+            'last_name' => 'Del Rosario',
             'email' => 'admin@example.com',
             'mobile_number' => '+639171234567',
             'role' => 'vendor',

@@ -481,7 +481,8 @@ class MarketOperationsTest extends TestCase
         $stall = Stall::factory()->create(['status' => 'Available']);
 
         $this->actingAs($admin)->post(route('vendors.store'), [
-            'name' => 'Details Only Vendor',
+            'first_name' => 'Details Only',
+            'last_name' => 'Vendor',
             'market_section' => 'Food',
             'stall_number' => $stall->stall_number,
             'monthly_rent' => 3500,
@@ -492,7 +493,8 @@ class MarketOperationsTest extends TestCase
         ])->assertSessionHasNoErrors()->assertRedirect(route('vendors.index'));
 
         $this->assertDatabaseHas('vendors', [
-            'name' => 'Details Only Vendor', 'stall_number' => null,
+            'first_name' => 'Details Only',
+            'last_name' => 'Vendor', 'stall_number' => null,
             'monthly_rent' => null, 'contract_start_date' => null,
             'contract_end_date' => null, 'contract_until' => null, 'status' => 'Pending',
         ]);
@@ -500,15 +502,15 @@ class MarketOperationsTest extends TestCase
         $this->assertDatabaseHas('stalls', ['id' => $stall->id, 'status' => 'Available']);
     }
 
-    public function test_vendor_management_page_hides_vendor_and_stall_creation_controls(): void
+    public function test_vendor_management_page_offers_add_vendor_but_hides_stall_creation_controls(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
 
         $this->actingAs($admin)->get(route('vendors.index'))
-            ->assertDontSee('+ Add Vendor')
+            ->assertSee('+ Add Vendor')
             ->assertDontSee('+ Add Stall')
-            ->assertDontSee('id="addVendorModal"', false)
-            ->assertDontSee('id="addVendorForm"', false)
+            ->assertSee('id="addVendorModal"', false)
+            ->assertSee('id="addVendorForm"', false)
             ->assertDontSee('id="addStallModal"', false)
             ->assertDontSee('id="addStallForm"', false)
             ->assertDontSee('id="confirmStallModal"', false)
@@ -526,7 +528,8 @@ class MarketOperationsTest extends TestCase
         ]);
 
         $response = $this->actingAs($admin)->post(route('vendors.store'), [
-            'name' => 'New Vendor',
+            'first_name' => 'New',
+            'last_name' => 'Vendor',
             'contact_number' => '+63 917 555 0000',
             'email' => 'new-vendor@example.com',
             'residential_address' => '123 Market Street',
@@ -537,7 +540,8 @@ class MarketOperationsTest extends TestCase
         $vendor = Vendor::where('email', 'new-vendor@example.com')->firstOrFail();
         $this->assertDatabaseHas('vendors', [
             'id' => $vendor->id,
-            'name' => 'New Vendor',
+            'first_name' => 'New',
+            'last_name' => 'Vendor',
             'residential_address' => '123 Market Street',
             'stall_number' => null,
             'monthly_rent' => null,

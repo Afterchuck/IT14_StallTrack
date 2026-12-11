@@ -255,7 +255,7 @@ class SecurityHardeningTest extends TestCase
     private function vendorData(Stall $stall): array
     {
         return [
-            'name' => 'Vendor', 'stall_number' => $stall->stall_number,
+            'first_name' => 'Test', 'last_name' => 'Vendor', 'stall_number' => $stall->stall_number,
             'market_section' => $stall->market_section, 'monthly_rent' => '3500.00',
             'billing_cycle' => 'Monthly', 'contract_start_date' => '2026-01-01',
             'contract_end_date' => '2026-12-31', 'status' => 'Inactive',

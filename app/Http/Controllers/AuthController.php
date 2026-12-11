@@ -772,9 +772,9 @@ class AuthController extends Controller
                 ]);
             }
 
-            if ($vendor->bills()->exists()) {
+            if ($vendor->rentals()->exists() || $vendor->payments()->exists() || $vendor->bills()->exists()) {
                 throw ValidationException::withMessages([
-                    'vendor' => 'This vendor has billing history and cannot be deleted. Set the vendor to inactive instead.',
+                    'vendor' => 'This vendor has rental or payment history and cannot be deleted. Set the vendor to inactive instead.',
                 ]);
             }
 

@@ -52,6 +52,7 @@
                     <h2 class="m-0 text-sm font-bold text-slate-900">{{ $nextDueBill->is_overdue ? 'Your stall rent is overdue' : 'Your next stall rent is due' }}</h2>
                     <p class="mb-0 mt-1 text-xs text-slate-600">
                         ₱{{ number_format((float) $nextDueBill->balance, 2) }} is due on {{ $nextDueBill->due_date->format('F j, Y') }}.
+                        <span class="ml-1 inline-flex rounded-sm bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-800">{{ $nextDueBill->status }}</span>
                     </p>
                 </div>
                 <div class="flex items-center gap-4"><a class="shrink-0 text-xs font-semibold text-emerald-800 no-underline hover:underline" href="{{ route('vendor.payment.create') }}">Pay now →</a><a class="shrink-0 text-xs font-semibold text-slate-700 no-underline hover:underline" href="{{ route('vendor.bills.show', $nextDueBill) }}">View bill</a></div>

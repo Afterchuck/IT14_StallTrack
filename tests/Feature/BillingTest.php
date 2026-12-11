@@ -72,13 +72,9 @@ class BillingTest extends TestCase
         $firstPayment = Payment::where('receipt_number', $firstReceipt)->firstOrFail();
         $this->get(route('vendor.payments'))
             ->assertOk()
-            ->assertSee($firstReceipt)
-            ->assertSee('View')
-            ->assertSee('data-open-receipt', false)
-            ->assertSee('data-receipt-number="'.$firstReceipt.'"', false)
-            ->assertSee('data-confirmed-date="'.$firstPayment->paid_at->format('M d, Y').'"', false)
-            ->assertSee('VENDOR PAYMENT RECEIPT')
-            ->assertSee('id="download-payment-receipt"', false)
+            ->assertSee($firstPayment->stalltrack_reference)
+            ->assertSee(route('vendor.payment.receipt', $firstPayment), false)
+            ->assertSee(route('vendor.payment.receipt.download', $firstPayment), false)
             ->assertViewHas('totalPaid', 1000);
 
         $this->actingAs($admin)->post(route('bills.payments.store', $bill), $this->paymentData('2500.00'))
@@ -90,8 +86,7 @@ class BillingTest extends TestCase
         $this->assertSame('Unpaid', $nextBill->fresh()->status);
         $this->actingAs($user)->get(route('vendor.bills.show', $bill))
             ->assertOk()
-            ->assertSee('View')
-            ->assertSee('data-receipt-number="'.$secondReceipt.'"', false);
+            ->assertSee(route('vendor.payment.receipt', Payment::where('receipt_number', $secondReceipt)->firstOrFail()), false);
         $this->actingAs($admin);
         $this->get(route('payments', ['status' => 'Fully paid']))
             ->assertViewHas('bills', fn ($bills): bool => $bills->contains('id', $bill->id));

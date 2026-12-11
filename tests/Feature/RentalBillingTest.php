@@ -276,7 +276,7 @@ class RentalBillingTest extends TestCase
     public function test_vendor_without_a_linked_profile_gets_empty_notifications(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'vendor']))
-            ->get(route('vendor.notifications'))->assertOk()->assertSee('No billing notifications yet.');
+            ->get(route('vendor.notifications'))->assertOk()->assertSee('No notifications yet.');
     }
 
     public function test_manual_short_period_is_linked_to_its_stall_and_rejects_wrong_vendor_or_dates(): void

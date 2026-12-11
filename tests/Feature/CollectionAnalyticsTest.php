@@ -208,7 +208,7 @@ class CollectionAnalyticsTest extends TestCase
         Payment::factory()->for($vendor)->create(['paid_at' => '2026-09-01', 'amount' => 40]);
         Payment::factory()->create(['paid_at' => '2026-10-01', 'amount' => 80]);
         $admin = User::factory()->create(['role' => 'admin']);
-        ActivityLog::create(['user_id' => $admin->id, 'action' => 'bill_sent', 'description' => 'Target activity', 'created_at' => '2026-10-01 12:00:00']);
+        ActivityLog::forceCreate(['user_id' => $admin->id, 'action' => 'bill_sent', 'description' => 'Target activity', 'created_at' => '2026-10-01 12:00:00', 'updated_at' => '2026-10-01 12:00:00']);
         $this->actingAs($admin);
 
         $this->get(route('reports', ['section' => 'Dry', 'from' => '2026-10-01', 'to' => '2026-10-31', 'search' => 'Target', 'action' => 'bill_sent']))

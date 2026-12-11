@@ -89,7 +89,8 @@ class VendorManagementTest extends TestCase
         $this->assertSame('Fully paid', $bill->fresh()->status);
 
         $this->actingAs($admin)->put(route('vendors.update', $vendor), [
-            'name' => 'Vendor Updated',
+            'first_name' => 'Vendor',
+            'last_name' => 'Updated',
             'email' => 'vendor@example.com',
             'stall_number' => 'B-05',
             'market_section' => 'Dry Goods',
@@ -100,7 +101,7 @@ class VendorManagementTest extends TestCase
             'status' => 'Active',
         ])->assertRedirect(route('vendors.show', $vendor));
 
-        $this->assertDatabaseHas('vendors', ['id' => $vendor->id, 'name' => 'Vendor Updated', 'stall_number' => 'B-05']);
+        $this->assertDatabaseHas('vendors', ['id' => $vendor->id, 'first_name' => 'Vendor', 'last_name' => 'Updated', 'stall_number' => 'B-05']);
         $this->assertDatabaseHas('payments', ['vendor_name' => 'Vendor Updated', 'receipt_number' => $payment->receipt_number]);
     }
 
@@ -127,7 +128,8 @@ class VendorManagementTest extends TestCase
         $this->put(route('vendors.update', $vendor), [
             '_form' => 'edit_vendor_modal',
             '_vendor_id' => $vendor->id,
-            'name' => 'Updated Popup Vendor',
+            'first_name' => 'Updated Popup',
+            'last_name' => 'Vendor',
             'email' => 'popup-vendor@example.com',
             'contact_number' => '09170000000',
             'residential_address' => 'Market Road',
@@ -142,7 +144,8 @@ class VendorManagementTest extends TestCase
 
         $this->assertDatabaseHas('vendors', [
             'id' => $vendor->id,
-            'name' => 'Updated Popup Vendor',
+            'first_name' => 'Updated Popup',
+            'last_name' => 'Vendor',
             'email' => 'popup-vendor@example.com',
             'stall_number' => $stall->stall_number,
             'status' => 'Active',
