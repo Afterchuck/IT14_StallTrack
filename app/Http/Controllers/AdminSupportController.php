@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Payment;
 use App\Models\SupportRequest;
 use App\Notifications\SupportMessageReceived;
 use App\Notifications\SupportRequestSubmitted;
+use App\Notifications\VendorPaymentSubmitted;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -14,14 +16,28 @@ class AdminSupportController extends Controller
     public function index(Request $request): View
     {
         return view('admin.support-inbox', [
-            'notifications' => $request->user()->notifications()->whereIn('type', [SupportRequestSubmitted::class, SupportMessageReceived::class])->paginate(10, ['*'], 'notifications_page'),
+            'notifications' => $request->user()->notifications()->whereIn('type', [SupportRequestSubmitted::class, SupportMessageReceived::class, VendorPaymentSubmitted::class])->paginate(10, ['*'], 'notifications_page'),
             'supportRequests' => SupportRequest::with('vendor')->latest()->paginate(15, ['*'], 'requests_page'),
         ]);
     }
 
     public function read(Request $request, string $notification): RedirectResponse
     {
-        $notice = $request->user()->notifications()->whereIn('type', [SupportRequestSubmitted::class, SupportMessageReceived::class])->findOrFail($notification);
+        $notice = $request->user()->notifications()->whereIn('type', [SupportRequestSubmitted::class, SupportMessageReceived::class, VendorPaymentSubmitted::class])->findOrFail($notification);
+
+        if ($notice->type === VendorPaymentSubmitted::class) {
+            $payment = Payment::find($notice->data['payment_id']);
+            $notice->markAsRead();
+
+            if (! $payment) {
+                return redirect()->route('admin.notifications')->with('success', 'This payment submission is no longer available.');
+            }
+
+            return $payment->payment_method === 'Cash'
+                ? redirect()->route('payments.verifications', ['method' => 'cash', 'q' => $payment->vendor_name])
+                : redirect()->route('payments.verifications', ['q' => $payment->reference_number ?: $payment->vendor_name]);
+        }
+
         $supportRequest = SupportRequest::find($notice->data['support_request_id']);
         $notice->markAsRead();
 

@@ -8,7 +8,7 @@
     <section class="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div class="page-heading mb-0">
             <h1>Payment Methods</h1>
-            <p>Configure official GCash and Maya receiving accounts, QR codes, and mobile numbers for vendor rent payments.</p>
+            <p>Configure official E-Wallet and Maya receiving accounts, QR codes, and mobile numbers for vendor rent payments.</p>
         </div>
 
         <div class="flex flex-wrap gap-2">
@@ -41,12 +41,12 @@
                     <header class="mb-4 flex items-start justify-between border-b border-slate-200 pb-4">
                         <div class="flex items-center gap-3">
                             <span class="grid size-10 place-items-center rounded-lg bg-emerald-50 text-lg font-bold text-emerald-700">
-                                {{ $provider === 'GCash' ? '₱' : '▦' }}
+                                {{ $provider === 'E-Wallet' ? '₱' : '▦' }}
                             </span>
                             <div>
                                 <h2 class="text-lg font-bold text-slate-900">{{ $provider }}</h2>
                                 <p class="text-xs text-slate-500">
-                                    {{ $provider === 'GCash' ? 'Instant e-wallet & QR Ph receiving channel' : 'Maya Business wallet & QR Ph terminal' }}
+                                    {{ $provider === 'E-Wallet' ? 'Instant e-wallet & QR Ph receiving channel' : 'Maya Business wallet & QR Ph terminal' }}
                                 </p>
                             </div>
                         </div>
@@ -152,7 +152,7 @@
                                     type="radio"
                                     name="default_channel"
                                     value="{{ $provider }}"
-                                    @checked(old('default_channel', $channels->first(fn ($item) => $item->is_default)?->provider ?? 'GCash') === $provider)
+                                    @checked(old('default_channel', $channels->first(fn ($item) => $item->is_default)?->provider ?? 'E-Wallet') === $provider)
                                 >
                                 Set as default checkout channel
                             </label>
@@ -172,7 +172,7 @@
             <span class="text-xs font-semibold text-slate-500">
                 DEFAULT CHANNEL:
                 <strong class="ml-1 text-emerald-700" data-default-preview>
-                    {{ $channels->first(fn ($channel) => $channel->is_default)?->provider ?? 'GCash' }}
+                    {{ $channels->first(fn ($channel) => $channel->is_default)?->provider ?? 'E-Wallet' }}
                 </strong>
             </span>
         </header>

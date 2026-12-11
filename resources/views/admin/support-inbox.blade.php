@@ -12,10 +12,18 @@
                         <h3 class="font-semibold">{{ $notification->data['title'] }}</h3>
                         <span class="text-xs text-emerald-700">{{ $notification->read_at ? 'Read' : 'Unread' }}</span>
                     </div>
-                    <p class="mt-2 break-words text-sm">{{ $notification->data['vendor_name'] }}: {{ $notification->data['subject'] }}</p>
+                    @if (($notification->data['kind'] ?? null) === 'vendor_payment_submitted')
+                        <p class="mt-2 break-words text-sm">
+                            {{ $notification->data['vendor_name'] }} submitted {{ $notification->data['payment_method'] }} payment of PHP {{ number_format((float) $notification->data['amount'], 2) }}.
+                            @if ($notification->data['stall_number']) Stall {{ $notification->data['stall_number'] }}. @endif
+                            @if ($notification->data['reference_number']) Reference: {{ $notification->data['reference_number'] }}. @endif
+                        </p>
+                    @else
+                        <p class="mt-2 break-words text-sm">{{ $notification->data['vendor_name'] }}: {{ $notification->data['subject'] }}</p>
+                    @endif
                     <form method="POST" action="{{ route('admin.notifications.read', $notification->id) }}" class="mt-3">
                         @csrf
-                        <button type="submit" class="rounded-md bg-[#087e69] px-4 py-2 text-sm font-semibold text-white">Open request{{ $notification->read_at ? '' : ' & mark as read' }}</button>
+                        <button type="submit" class="rounded-md bg-[#087e69] px-4 py-2 text-sm font-semibold text-white">{{ ($notification->data['kind'] ?? null) === 'vendor_payment_submitted' ? 'Review payment' : 'Open request' }}{{ $notification->read_at ? '' : ' & mark as read' }}</button>
                     </form>
                 </article>
             @empty

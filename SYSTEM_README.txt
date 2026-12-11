@@ -26,7 +26,7 @@ Admins can access the market management system, including:
 - Stall creation and management
 - Rental contract management
 - Bills and payment collections
-- Payment method configuration for GCash and Maya
+- Payment method configuration for E-Wallet and Maya
 - Vendor payment submission review and uploaded proof
 - Rental billing and bill notifications
 - Due-date monitoring
@@ -85,7 +85,7 @@ IMPORTANT CONTROLLERS
 AuthController.php              Login, registration, dashboards, vendors,
                                 stalls, rentals, payments, and reports
 BillingController.php           Bills, payments, receipts, and reversals
-AdminPaymentMethodController.php GCash and Maya settings and QR uploads
+AdminPaymentMethodController.php E-Wallet and Maya settings and QR uploads
 RentalBillingController.php     Rental billing and bill notifications
 AdminSupportController.php      Admin support inbox
 VendorSupportController.php     Vendor support requests
@@ -123,7 +123,7 @@ GET  /vendors                   Vendor directory
 GET  /stalls                    Stall management
 GET  /rentals                   Rental contracts
 GET  /payments                  Billing and collections
-GET  /payment-methods           Configure GCash and Maya receiving channels
+GET  /payment-methods           Configure E-Wallet and Maya receiving channels
 PUT  /payment-methods           Save receiving details and QR images
 GET  /payments/{payment}/proof  View a submitted payment proof (admin only)
 GET  /rental-billing            Rental billing
@@ -182,7 +182,7 @@ Payment methods
 ~~~~~~~~~~~~~~~
 - The Payment Methods page is linked from Collections and is restricted to
   admins.
-- Admins can enable or disable GCash and Maya, set the merchant name, receiving
+- Admins can enable or disable E-Wallet and Maya, set the merchant name, receiving
   number, payment instructions, upload a QR image, and select the default
   checkout channel.
 - Channel settings are stored in the `payment_channels` table. QR images are
@@ -191,7 +191,7 @@ Payment methods
 Vendor payment submissions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 - Approved vendors can submit a payment against an outstanding bill, select
-  GCash or Maya, and upload a payment reference or proof image.
+  E-Wallet or Maya, and upload a payment reference or proof image.
 - Submitted payments remain pending until Market Administration reviews them.
 - Admins can view submitted proof from the payment receipts table and bill
   detail page, then apply the receipt to its bill to update the paid balance.

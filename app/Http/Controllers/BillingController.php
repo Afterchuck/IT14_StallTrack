@@ -9,23 +9,26 @@ use App\Models\Payment;
 use App\Models\Rental;
 use App\Models\Stall;
 use App\Models\Vendor;
+use App\Notifications\CollectionRecorded;
+use App\Notifications\EWalletPaymentRejected;
 use App\Notifications\EWalletPaymentVerified;
+use App\Notifications\PaymentReversed;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BillingController extends Controller
 {
     public function index(Request $request, CollectionChart $charts): View
     {
         $request->validate([
-            'status' => ['nullable', 'in:Outstanding,Unpaid,Partially paid,Paid,Overdue'],
+            'status' => ['nullable', 'in:Outstanding,Unpaid,Partially paid,Fully paid,Overdue'],
             'vendor_id' => ['nullable', 'integer', 'exists:vendors,id'],
             'q' => ['nullable', 'string', 'max:100'],
             'group' => ['nullable', 'in:daily,weekly,monthly,yearly'],
@@ -33,7 +36,7 @@ class BillingController extends Controller
             'to' => ['nullable', 'date_format:Y-m-d'],
             'due_from' => ['nullable', 'date_format:Y-m-d'],
             'due_to' => ['nullable', 'date_format:Y-m-d'],
-            'method' => ['nullable', 'in:Cash,Bank transfer,Other,GCash,Maya,QR Ph,BDO,BPI,Landbank,Unspecified'],
+            'method' => ['nullable', 'in:Cash,Bank transfer,Other,E-Wallet,Maya,QR Ph,BDO,BPI,Landbank,Unspecified'],
             'receipt_status' => ['nullable', 'in:Paid,Recorded,Reversed'],
             'assignment' => ['nullable', 'in:linked,unassigned'],
             'sort' => ['nullable', 'in:due_asc,due_desc,newest,amount_desc'],
@@ -85,7 +88,7 @@ class BillingController extends Controller
             case 'Partially paid':
                 $query->outstanding()->where('paid_amount', '>', 0);
                 break;
-            case 'Paid':
+            case 'Fully paid':
                 $query->whereColumn('paid_amount', 'amount');
                 break;
             case 'Overdue':
@@ -150,7 +153,7 @@ class BillingController extends Controller
             'monthlyBilledTotal' => (clone $currentMonthBills)->sum('amount'),
             'monthlyBillCount' => (clone $currentMonthBills)->count(),
             'monthlyCashCollected' => (clone $currentMonthPayments)->where('payment_method', 'Cash')->sum('amount'),
-            'monthlyDigitalCollected' => (clone $currentMonthPayments)->whereIn('payment_method', ['Bank transfer', 'GCash', 'Maya'])->sum('amount'),
+            'monthlyDigitalCollected' => (clone $currentMonthPayments)->whereIn('payment_method', ['Bank transfer', 'E-Wallet', 'Maya'])->sum('amount'),
             'monthlyOverdueBalance' => (clone $overdueBills)->sum('amount') - (clone $overdueBills)->sum('paid_amount'),
             'overdueVendorCount' => (clone $overdueBills)->distinct('vendor_id')->count('vendor_id'),
         ]);
@@ -160,54 +163,206 @@ class BillingController extends Controller
     {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
+            'method' => ['nullable', 'in:e-wallet,cash'],
+            'status' => ['nullable', 'in:pending,approved,rejected'],
         ]);
+        $methodFilter = $filters['method'] ?? 'e-wallet';
+        $isCash = $methodFilter === 'cash';
+        $statusFilter = $filters['status'] ?? 'pending';
+        if ($isCash && $statusFilter === 'rejected') {
+            $statusFilter = 'pending';
+        }
+        $pendingStatus = $isCash ? 'Recorded' : Payment::STATUS_PENDING_VERIFICATION;
+        $storedStatus = [
+            'pending' => $pendingStatus,
+            'approved' => Payment::STATUS_APPROVED,
+            'rejected' => Payment::STATUS_REJECTED,
+        ][$statusFilter];
 
-        $payments = Payment::query()
-            ->with('vendor')
-            ->where('status', 'Recorded')
+        $eWalletSubmissions = fn (): Builder => Payment::query()
             ->where('payment_method', '!=', 'Cash')
+            ->where(fn (Builder $submissions) => $submissions->where('status', Payment::STATUS_PENDING_VERIFICATION)
+                ->orWhereNotNull('reviewed_at')
+                ->orWhereNotNull('account_name')
+                ->orWhereNotNull('reference_number'));
+        $cashSubmissions = fn (): Builder => Payment::query()
+            ->where('payment_method', 'Cash')
+            ->whereNotNull('submission_bill_id');
+        $submissions = $isCash ? $cashSubmissions : $eWalletSubmissions;
+
+        $payments = $submissions()
+            ->with(['vendor', 'submissionBill', 'bill', 'reviewer', 'recorder'])
+            ->where('status', $storedStatus)
             ->when($filters['q'] ?? null, function (Builder $payments, string $search): void {
                 $payments->where(function (Builder $query) use ($search): void {
-                    $query->where('reference_number', 'like', '%'.$search.'%')
-                        ->orWhere('vendor_name', 'like', '%'.$search.'%')
+                    $query->where('vendor_name', 'like', '%'.$search.'%')
+                        ->orWhere('account_name', 'like', '%'.$search.'%')
+                        ->orWhere('account_number', 'like', '%'.$search.'%')
+                        ->orWhere('reference_number', 'like', '%'.$search.'%')
+                        ->orWhere('stalltrack_reference', 'like', '%'.$search.'%')
                         ->orWhere('receipt_number', 'like', '%'.$search.'%');
                 });
             })
-            ->latest('paid_at')
-            ->latest('id')
+            ->when($statusFilter === 'pending', fn (Builder $payments) => $payments->oldest('created_at')->oldest('id'))
+            ->when($statusFilter !== 'pending', fn (Builder $payments) => $payments->latest('confirmed_at')->latest('reviewed_at')->latest('id'))
             ->paginate(12)
             ->withQueryString();
 
-        return view('admin.payments.verifications', compact('payments'));
+        $countByStatus = fn (Builder $query): Collection => $query
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+        $statusCounts = $countByStatus($submissions());
+        $pendingCounts = [
+            'e-wallet' => $countByStatus($eWalletSubmissions())[Payment::STATUS_PENDING_VERIFICATION] ?? 0,
+            'cash' => $countByStatus($cashSubmissions())['Recorded'] ?? 0,
+        ];
+
+        return view('admin.payments.verifications', compact('payments', 'methodFilter', 'statusFilter', 'statusCounts', 'pendingCounts', 'pendingStatus'));
+    }
+
+    /**
+     * Confirm that a vendor's cash payment request was actually received, apply it to its bill and issue the official receipt.
+     */
+    public function confirmCash(Request $request, Payment $payment): RedirectResponse
+    {
+        $request->validate([
+            'confirmed' => ['accepted'],
+        ], [
+            'confirmed.accepted' => 'Confirm that the cash was actually received before recording it.',
+        ]);
+
+        $payment = DB::transaction(function () use ($request, $payment): Payment {
+            $lockedPayment = Payment::lockForUpdate()->findOrFail($payment->id);
+
+            if ($lockedPayment->payment_method !== 'Cash' || $lockedPayment->status !== 'Recorded' || ! $lockedPayment->submission_bill_id) {
+                throw ValidationException::withMessages(['payment' => 'Only cash payment requests that are still awaiting collection can be confirmed here.']);
+            }
+
+            $bill = Bill::where('vendor_id', $lockedPayment->vendor_id)->lockForUpdate()->findOrFail($lockedPayment->submission_bill_id);
+            $this->assertAmountFitsBalance($bill, $lockedPayment->amount);
+
+            $lockedPayment->update([
+                'status' => Payment::STATUS_APPROVED,
+                'bill_id' => $bill->id,
+                'paid_at' => today(),
+                'recorded_by' => $request->user()->id,
+                'reviewed_by' => $request->user()->id,
+                'reviewed_at' => now(),
+                'notes' => 'Cash payment received and confirmed by Market Administration.',
+            ]);
+            $bill->syncPaidAmount();
+            $this->audit($request, $bill, 'cash_payment_confirmed', 'Confirmed cash payment '.$lockedPayment->receipt_number.' for bill #'.$bill->id, $lockedPayment);
+
+            return $lockedPayment;
+        });
+
+        $payment->load(['bill', 'vendor']);
+        $payment->vendor?->notify(new CollectionRecorded($payment, 'Cash'));
+
+        return redirect()->route('payments.verifications', ['method' => 'cash'])
+            ->with('success', 'Cash payment confirmed. Official receipt '.$payment->receipt_number.' was issued and the vendor was notified.');
     }
 
     public function verify(Request $request, Payment $payment): RedirectResponse
     {
-        DB::transaction(function () use ($request, $payment): void {
+        $request->validate([
+            'confirmed' => ['accepted'],
+        ], [
+            'confirmed.accepted' => 'Confirm that you checked the e-wallet account for this payment before approving.',
+        ]);
+
+        $appliedToBill = false;
+
+        DB::transaction(function () use ($request, $payment, &$appliedToBill): void {
             $lockedPayment = Payment::lockForUpdate()->findOrFail($payment->id);
 
-            if ($lockedPayment->status !== 'Recorded' || $lockedPayment->payment_method === 'Cash') {
+            if ($lockedPayment->status !== Payment::STATUS_PENDING_VERIFICATION || $lockedPayment->payment_method === 'Cash') {
                 throw ValidationException::withMessages(['payment' => 'Only pending e-wallet submissions can be verified here.']);
             }
 
+            if (blank($lockedPayment->reference_number)) {
+                throw ValidationException::withMessages(['payment' => 'This payment has no transaction reference number yet. Wait for the vendor to add it through Payment Proof before approving.']);
+            }
+
+            if (Payment::eWalletReferenceIsTaken($lockedPayment->reference_number, $lockedPayment->id, approvedOnly: true)) {
+                throw ValidationException::withMessages(['payment' => 'Reference '.$lockedPayment->reference_number.' already belongs to an approved payment. Reject this duplicate submission instead.']);
+            }
+
+            $bill = null;
+            if ($lockedPayment->submission_bill_id) {
+                $bill = Bill::where('vendor_id', $lockedPayment->vendor_id)
+                    ->lockForUpdate()
+                    ->findOrFail($lockedPayment->submission_bill_id);
+                $this->assertAmountFitsBalance($bill, $lockedPayment->amount);
+                $appliedToBill = true;
+            }
+
             $lockedPayment->update([
-                'status' => 'Paid',
+                'status' => Payment::STATUS_APPROVED,
+                'bill_id' => $bill?->id,
                 'recorded_by' => $request->user()->id,
+                'reviewed_by' => $request->user()->id,
+                'reviewed_at' => now(),
             ]);
+            $bill?->syncPaidAmount();
             $lockedPayment->load('vendor');
             $lockedPayment->vendor?->notify(new EWalletPaymentVerified($lockedPayment));
 
+            if ($bill) {
+                $this->audit($request, $bill, 'e_wallet_payment_verified', 'Verified and applied e-wallet submission #'.$lockedPayment->id.' to bill #'.$bill->id, $lockedPayment);
+            } else {
+                ActivityLog::create([
+                    'user_id' => $request->user()->id,
+                    'action' => 'e_wallet_payment_verified',
+                    'subject_type' => Payment::class,
+                    'subject_id' => $lockedPayment->id,
+                    'description' => 'Verified e-wallet submission #'.$lockedPayment->id.'.',
+                    'metadata' => ['payment_id' => $lockedPayment->id],
+                ]);
+            }
+        });
+
+        return redirect()->route('payments.verifications')->with('success', $appliedToBill
+            ? 'E-wallet submission verified. Its amount has been applied to the selected bill.'
+            : 'E-wallet submission verified.');
+    }
+
+    public function reject(Request $request, Payment $payment): RedirectResponse
+    {
+        $data = $request->validate([
+            'rejection_reason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        DB::transaction(function () use ($data, $payment, $request): void {
+            $lockedPayment = Payment::lockForUpdate()->findOrFail($payment->id);
+
+            if ($lockedPayment->status !== Payment::STATUS_PENDING_VERIFICATION || $lockedPayment->payment_method === 'Cash') {
+                throw ValidationException::withMessages(['payment' => 'Only pending e-wallet submissions can be rejected here.']);
+            }
+
+            $lockedPayment->update([
+                'status' => Payment::STATUS_REJECTED,
+                'recorded_by' => $request->user()->id,
+                'reviewed_by' => $request->user()->id,
+                'reviewed_at' => now(),
+                'rejection_reason' => $data['rejection_reason'],
+                'notes' => 'Rejected e-wallet submission: '.$data['rejection_reason'],
+            ]);
+            $lockedPayment->load('vendor');
+            $lockedPayment->vendor?->notify(new EWalletPaymentRejected($lockedPayment, $data['rejection_reason']));
+
             ActivityLog::create([
                 'user_id' => $request->user()->id,
-                'action' => 'e_wallet_payment_verified',
+                'action' => 'e_wallet_payment_rejected',
                 'subject_type' => Payment::class,
                 'subject_id' => $lockedPayment->id,
-                'description' => 'Verified e-wallet reference '.$lockedPayment->reference_number.'.',
-                'metadata' => ['reference_number' => $lockedPayment->reference_number],
+                'description' => 'Rejected e-wallet submission #'.$lockedPayment->id.'.',
+                'metadata' => ['payment_id' => $lockedPayment->id],
             ]);
         });
 
-        return redirect()->route('payments.verifications')->with('success', 'E-wallet submission verified. No bill payment was created or applied.');
+        return redirect()->route('payments.verifications')->with('success', 'E-wallet submission rejected and the vendor was notified.');
     }
 
     public function store(Request $request): RedirectResponse
@@ -229,9 +384,10 @@ class BillingController extends Controller
                 || $data['period_end'] > $rental->end_date->toDateString())) {
                 throw ValidationException::withMessages(['rental_id' => 'Choose this vendor’s rental and a period within its contract dates.']);
             }
-            if ($vendor->bills()->when($rental, fn ($query) => $query->where(fn ($bills) => $bills->where('rental_id', $rental->id)->orWhereNull('rental_id')))
-                ->where('period_start', '<=', $data['period_end'])
-                ->where('period_end', '>=', $data['period_start'])->exists()) {
+            $overlappingBills = $rental
+                ? Bill::overlappingPeriod($vendor->id, $rental->id, $rental->stall?->stall_number, $data['period_start'], $data['period_end'])
+                : $vendor->bills()->whereDate('period_start', '<=', $data['period_end'])->whereDate('period_end', '>=', $data['period_start']);
+            if ($overlappingBills->exists()) {
                 throw ValidationException::withMessages(['period_start' => 'A bill already covers part or all of this period. Open that bill to record another payment.']);
             }
             $bill = Bill::create([
@@ -269,7 +425,7 @@ class BillingController extends Controller
         try {
             $payment = DB::transaction(function () use ($request, $data, $bill): Payment {
                 $lockedBill = Bill::lockForUpdate()->findOrFail($bill->id);
-                $this->applyAmount($lockedBill, (string) $data['amount']);
+                $this->assertAmountFitsBalance($lockedBill, (string) $data['amount']);
                 $payment = $lockedBill->payments()->create([
                     'vendor_id' => $lockedBill->vendor_id,
                     'vendor_name' => $lockedBill->vendor_name,
@@ -278,6 +434,7 @@ class BillingController extends Controller
                     'payment_method' => $data['payment_method'], 'notes' => $data['notes'] ?? null,
                     'status' => 'Paid', 'recorded_by' => $request->user()->id,
                 ]);
+                $lockedBill->syncPaidAmount();
                 $this->audit($request, $lockedBill, 'payment_recorded', 'Received '.$payment->amount.' for bill #'.$lockedBill->id, $payment);
 
                 return $payment;
@@ -286,64 +443,85 @@ class BillingController extends Controller
             throw ValidationException::withMessages(['payment' => 'A unique receipt could not be issued. Please try recording the payment again.']);
         }
 
+        $this->notifyVendorOfPayment($payment);
+
         return redirect()->route('bills.show', $bill)->with('success', 'Payment confirmed. Receipt '.$payment->receipt_number.' was generated automatically. The remaining balance has been updated.');
     }
 
     public function allocate(Request $request, Bill $bill): RedirectResponse
     {
         $data = $request->validate(['payment_id' => ['required', 'integer'], 'confirmed' => ['accepted']]);
-        DB::transaction(function () use ($data, $bill, $request): void {
+        $payment = DB::transaction(function () use ($data, $bill, $request): Payment {
             $lockedBill = Bill::lockForUpdate()->findOrFail($bill->id);
             $payment = Payment::where('vendor_id', $lockedBill->vendor_id)->lockForUpdate()->findOrFail($data['payment_id']);
             if ($payment->bill_id || ! in_array($payment->status, ['Paid', 'Recorded'], true)
                 || ($payment->submission_bill_id && (int) $payment->submission_bill_id !== $lockedBill->id)) {
                 throw ValidationException::withMessages(['payment_id' => 'This receipt is already assigned or has been reversed.']);
             }
-            $this->applyAmount($lockedBill, $payment->amount);
+            $this->assertAmountFitsBalance($lockedBill, $payment->amount);
             $payment->update([
                 'bill_id' => $lockedBill->id, 'status' => 'Paid',
                 'recorded_by' => $payment->recorded_by ?? $request->user()->id,
             ]);
+            $lockedBill->syncPaidAmount();
             $this->audit($request, $lockedBill, 'payment_allocated', 'Applied existing receipt '.$payment->receipt_number.' to bill #'.$lockedBill->id, $payment);
+
+            return $payment;
         });
+        $this->notifyVendorOfPayment($payment);
 
         return redirect()->route('bills.show', $bill)->with('success', 'Existing receipt applied. No duplicate payment was created.');
     }
 
-    public function showProof(Payment $payment): BinaryFileResponse
+    public function showProof(Payment $payment): StreamedResponse
     {
-        abort_unless($payment->proof_path && Storage::disk('local')->exists($payment->proof_path), 404);
+        abort_unless($payment->proof_path && Payment::proofDisk()->exists($payment->proof_path), 404);
 
-        return response()->file(Storage::disk('local')->path($payment->proof_path));
+        return Payment::proofDisk()->response($payment->proof_path);
     }
 
     public function reverse(Request $request, Bill $bill, Payment $payment): RedirectResponse
     {
         $data = $request->validate(['reversal_reason' => ['required', 'string', 'max:1000']]);
-        DB::transaction(function () use ($request, $data, $bill, $payment): void {
+        $reversedPayment = DB::transaction(function () use ($request, $data, $bill, $payment): Payment {
             $lockedBill = Bill::lockForUpdate()->findOrFail($bill->id);
             $lockedPayment = Payment::where('bill_id', $lockedBill->id)->lockForUpdate()->findOrFail($payment->id);
             if ($lockedPayment->status !== 'Paid') {
                 throw ValidationException::withMessages(['reversal_reason' => 'This payment has already been reversed.']);
             }
-            $lockedBill->update(['paid_amount' => Bill::decimal(Bill::cents($lockedBill->paid_amount) - Bill::cents($lockedPayment->amount))]);
             $lockedPayment->update([
                 'status' => 'Reversed', 'reversed_at' => now(),
                 'reversed_by' => $request->user()->id, 'reversal_reason' => $data['reversal_reason'],
             ]);
+            $lockedBill->syncPaidAmount();
             $this->audit($request, $lockedBill, 'payment_reversed', 'Reversed receipt '.$lockedPayment->receipt_number, $lockedPayment);
+
+            return $lockedPayment;
         });
+        $reversedPayment->load(['bill', 'vendor']);
+        $reversedPayment->vendor?->notify(new PaymentReversed($reversedPayment));
 
         return redirect()->route('bills.show', $bill)->with('success', 'Payment reversed. The amount is outstanding again; the receipt remains in history.');
     }
 
-    private function applyAmount(Bill $bill, string $amount): void
+    /**
+     * Tell the vendor that Market Administration recorded or confirmed a payment on their bill.
+     */
+    private function notifyVendorOfPayment(Payment $payment): void
+    {
+        $payment->load(['bill', 'vendor']);
+        $payment->vendor?->notify(new CollectionRecorded($payment, $payment->payment_method ?: 'Payment'));
+    }
+
+    /**
+     * Reject amounts that are zero or larger than the bill's remaining balance (call with the bill locked).
+     */
+    private function assertAmountFitsBalance(Bill $bill, string $amount): void
     {
         $centavos = Bill::cents($amount);
         if ($centavos <= 0 || $centavos > Bill::cents($bill->balance)) {
             throw ValidationException::withMessages(['amount' => 'Enter an amount greater than zero and no more than the remaining balance of ₱'.$bill->balance.'.']);
         }
-        $bill->update(['paid_amount' => Bill::decimal(Bill::cents($bill->paid_amount) + $centavos)]);
     }
 
     private function audit(Request $request, Bill $bill, string $action, string $description, ?Payment $payment = null): void

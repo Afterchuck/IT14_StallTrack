@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Receipt {{ $payment->stalltrack_reference }} · StallTrack</title>
+    @include('receipts.partials.styles')
+    <style>
+        body { background: #f1f5f9; margin: 0; padding: 32px 16px; }
+    </style>
+</head>
+<body>
+    <nav class="receipt-toolbar" aria-label="Receipt actions">
+        <a class="receipt-back" href="{{ $backUrl }}">← Back</a>
+        <div class="receipt-actions">
+            <a class="receipt-button primary" href="{{ $downloadUrl }}">Download receipt (PDF)</a>
+        </div>
+    </nav>
+
+    @include('receipts.partials.card', ['payment' => $payment])
+</body>
+</html>

@@ -217,12 +217,13 @@ class RentalBillingTest extends TestCase
 
         $this->post(route('bills.notify', $bill), ['confirmed' => 1])->assertSessionHasNoErrors();
 
-        $notice = $bill->vendor->notifications()->firstOrFail();
+        $this->assertSame('collection_recorded', $bill->vendor->notifications()->get()->firstWhere('data.title', 'Payment received')?->data['kind']);
+        $notice = $bill->vendor->notifications()->get()->firstWhere('data.title', 'Rent payment reminder');
         $this->assertSame('Rent payment reminder', $notice->data['title']);
         $this->assertSame('2500.00', $notice->data['balance']);
         $this->assertNotNull($bill->fresh()->last_reminded_at);
         $this->post(route('bills.notify', $bill), ['confirmed' => 1])->assertSessionHasErrors('bill');
-        $this->assertDatabaseCount('notifications', 1);
+        $this->assertDatabaseCount('notifications', 2);
         $this->assertDatabaseCount('bills', 1);
         $this->assertDatabaseCount('payments', 1);
         $this->assertSame('2500.00', $bill->fresh()->balance);
@@ -275,7 +276,7 @@ class RentalBillingTest extends TestCase
     public function test_vendor_without_a_linked_profile_gets_empty_notifications(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'vendor']))
-            ->get(route('vendor.notifications'))->assertOk()->assertSee('No billing notifications yet.');
+            ->get(route('vendor.notifications'))->assertOk()->assertSee('No notifications yet.');
     }
 
     public function test_manual_short_period_is_linked_to_its_stall_and_rejects_wrong_vendor_or_dates(): void
