@@ -25,9 +25,9 @@ requests.
   remain pending until Market Administration reviews them.
 - Imported vendor accounts are prompted to set a password the first time they
   sign in.
-- Vendor and stall demo seeders have been removed. The cleanup migration removes
-  matching demo records that have no linked rental, billing, payment, or support
-  history.
+- Vendor and stall demo seeders run only in local and testing environments. The
+  cleanup migration removes matching demo records that have no linked rental,
+  billing, payment, or support history.
 
 Vendor payment submissions remain pending until Market Administration reviews
 them. Use only official payment instructions provided by Market Administration;
