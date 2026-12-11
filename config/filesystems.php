@@ -17,6 +17,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Payment Proof Disk
+    |--------------------------------------------------------------------------
+    |
+    | Vendor e-wallet receipts are private. Point this at a disk backed by
+    | Docker storage (a mounted volume or an S3-compatible container such
+    | as MinIO) to keep receipts outside the application server.
+    |
+    */
+
+    'payment_proof_disk' => env('PAYMENT_PROOF_DISK', 'local'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Filesystem Disks
     |--------------------------------------------------------------------------
     |

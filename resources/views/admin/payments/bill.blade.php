@@ -9,7 +9,7 @@
         <p class="text-sm text-slate-500">{{ $bill->sent_at ? 'Sent to vendor portal '.$bill->sent_at->format('M d, Y H:i').' UTC' : 'No notification sent yet.' }}
             @if ($bill->last_reminded_at) · Last reminder {{ $bill->last_reminded_at->format('M d, Y H:i') }} UTC @endif
         </p>
-        @if ($bill->status !== 'Paid')
+        @if ($bill->status !== 'Fully paid')
             <form method="POST" action="{{ route('bills.notify', $bill) }}" class="mt-3 flex flex-wrap items-center gap-3">
                 @csrf
                 <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="confirmed" value="1" required>Notify the vendor about the remaining balance only.</label>
@@ -25,7 +25,7 @@
         <article><small>Due {{ $bill->due_date->format('M d, Y') }}</small><strong>{{ $bill->status }}</strong>@if ($bill->is_overdue)<small class="text-rose-700">Overdue</small>@endif</article>
     </section>
 
-    @if ($bill->status !== 'Paid')
+    @if ($bill->status !== 'Fully paid')
         <button type="button" class="app-btn-primary mt-5" onclick="document.getElementById('payment-dialog').showModal()">Record full or partial payment</button>
         <dialog id="payment-dialog" class="m-auto w-full max-w-lg rounded-xl border border-slate-200 p-6 shadow-xl backdrop:bg-slate-900/50" aria-labelledby="payment-title">
             <h2 id="payment-title" class="m-0 text-xl font-bold">Confirm manual payment</h2>
@@ -37,7 +37,7 @@
                 <p id="remaining-preview" class="text-sm text-emerald-700" aria-live="polite"></p>
                 <label class="field">Payment date<input type="date" name="paid_at" max="{{ today()->toDateString() }}" value="{{ old('paid_at', today()->toDateString()) }}" required></label>
                 <p class="text-sm text-slate-500">A unique receipt number will be generated automatically when this payment is confirmed.</p>
-                <label class="field">Payment method<select name="payment_method" required>@foreach (['Cash', 'Bank transfer', 'GCash', 'Maya', 'Other'] as $method)<option value="{{ $method }}" @selected(old('payment_method', 'Cash') === $method)>{{ $method }}</option>@endforeach</select></label>
+                <label class="field">Payment method<select name="payment_method" required>@foreach (['Cash', 'Bank transfer', 'E-Wallet', 'Maya', 'Other'] as $method)<option value="{{ $method }}" @selected(old('payment_method', 'Cash') === $method)>{{ $method }}</option>@endforeach</select></label>
                 <label class="field">Notes (optional)<textarea name="notes" maxlength="1000" rows="2" class="rounded border border-slate-300 p-2">{{ old('notes') }}</textarea></label>
                 <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="confirmed" value="1" required>I confirm this money has been received and the payment details are correct.</label>
                 <div class="form-actions">
@@ -77,7 +77,7 @@
             <thead><tr><th>Receipt / date</th><th>Amount received</th><th>Method / staff</th><th>Status / notes</th><th>Correction</th></tr></thead>
             <tbody>@forelse ($bill->payments->sortByDesc('id') as $payment)
                 <tr>
-                    <td>{{ $payment->receipt_number }}<small>{{ $payment->paid_at->format('M d, Y') }}</small></td>
+                    <td>{{ $payment->receipt_number }}<small>{{ $payment->paid_at->format('M d, Y') }}</small>@if ($payment->status === 'Paid')<small><a href="{{ route('payments.receipt.show', $payment) }}">View receipt</a> · <a href="{{ route('payments.receipt.download', $payment) }}">Download</a></small>@endif</td>
                     <td>₱{{ number_format((float) $payment->amount, 2) }}</td>
                     <td>{{ $payment->payment_method ?: 'Not recorded' }}<small>{{ $payment->recorder?->name ?: 'Legacy record' }}</small></td>
                     <td>{{ $payment->status }}<small>{{ $payment->notes }}</small></td>
@@ -98,7 +98,7 @@
             @empty<tr><td colspan="5">No payments yet.</td></tr>@endforelse</tbody>
         </table></div>
     </section>
-    @if ($bill->status !== 'Paid')
+    @if ($bill->status !== 'Fully paid')
         <script>
             const received = document.getElementById('received-amount');
             const balanceCents = {{ \App\Models\Bill::cents($bill->balance) }};

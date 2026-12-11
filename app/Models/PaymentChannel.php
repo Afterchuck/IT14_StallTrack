@@ -22,7 +22,7 @@ class PaymentChannel extends Model
             return null;
         }
 
-        if ($this->qr_path === 'demo-gcash-qr.svg') {
+        if ($this->qr_path === 'demo-e-wallet-qr.svg') {
             return asset($this->qr_path);
         }
 

@@ -63,7 +63,7 @@
     <section class="vendor-summary-grid mb-5" aria-label="Collection breakdown">
         <article><small>Total collected</small><strong data-collection-total>?{{ number_format((float) $paidIncome, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Confirmed payments in selected period</span></article>
         <article><small>Cash on hand</small><strong class="text-emerald-700" data-collection-cash>?{{ number_format((float) $cashCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Payments recorded as cash</span></article>
-        <article><small>Digital / E-wallet</small><strong data-collection-digital>?{{ number_format((float) $digitalCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Bank transfer, GCash, and Maya</span></article>
+        <article><small>Digital / E-wallet</small><strong data-collection-digital>?{{ number_format((float) $digitalCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Bank transfer, E-Wallet, and Maya</span></article>
         <article><small>Other / unclassified</small><strong data-collection-other>?{{ number_format((float) $otherCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Methods not categorized above</span></article>
     </section>
 

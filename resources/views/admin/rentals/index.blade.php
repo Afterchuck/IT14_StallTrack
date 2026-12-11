@@ -144,6 +144,7 @@
             <form id="addRentalForm" method="POST" action="{{ route('rentals.store') }}" onsubmit="event.preventDefault(); proceedToRentalConfirmation()">
                 @csrf
                 <input type="hidden" name="_form" value="add_rental">
+                <input type="hidden" name="send_initial_bill" id="rental_send_initial_bill" value="{{ old('send_initial_bill', 0) }}">
                 <div class="app-modal-body">
                     @if ($errors->any())
                         <div class="form-alert" role="alert">
@@ -238,6 +239,12 @@
                             </label>
                         </div>
 
+                        <label class="app-modal-field">
+                            <span>First Payment Due Date</span>
+                            <input type="date" name="initial_bill_due_date" id="rental_initial_bill_due_date" value="{{ old('initial_bill_due_date', today()->addDays(7)->toDateString()) }}" min="{{ today()->toDateString() }}">
+                            <small class="text-slate-500">Used only when you send the first bill with this contract.</small>
+                        </label>
+
                         <input type="hidden" name="start_date" id="rental_start_date" value="{{ old('start_date', today()->toDateString()) }}">
                         <input type="hidden" name="end_date" id="rental_end_date" value="{{ old('end_date', today()->addYear()->toDateString()) }}">
 
@@ -313,6 +320,11 @@
                         An active contract occupies the stall. Pending and inactive contracts do not reserve it.
                     </p>
                 </div>
+
+                <label id="cr_send_initial_bill_label" class="flex items-start gap-2.5 text-xs font-medium text-slate-700 cursor-pointer select-none bg-sky-50 p-3 rounded-lg border border-sky-200">
+                    <input type="checkbox" id="cr_send_initial_bill_checkbox" class="accent-emerald-700 size-4 mt-0.5 shrink-0" onchange="toggleInitialBillNotification()">
+                    <span id="cr_send_initial_bill_text">Notify the vendor and send the first rental bill.</span>
+                </label>
 
                 <label class="flex items-start gap-2.5 text-xs font-medium text-slate-700 cursor-pointer select-none bg-slate-50 p-3 rounded-lg border border-slate-200">
                     <input type="checkbox" id="cr_agree_checkbox" class="accent-emerald-700 size-4 mt-0.5 shrink-0" onchange="toggleRentalSubmitButton()">
@@ -551,6 +563,7 @@
             const cycle = document.getElementById('rental_billing_cycle').value;
             const startDate = document.getElementById('rental_start_date').value;
             const endDate = document.getElementById('rental_end_date').value;
+            const dueDate = document.getElementById('rental_initial_bill_due_date').value;
 
             document.getElementById('cr_vendor_name').textContent = vendorName;
             document.getElementById('cr_stall_pill').textContent = `Stall ${stallNumber}`;
@@ -571,6 +584,19 @@
             document.getElementById('cr_tenure_dates').textContent = `${startFormatted} — ${endFormatted}`;
             document.getElementById('cr_contract_number').textContent = contractNumber;
             document.getElementById('cr_cycle_text').textContent = `Billing Schedule: ${cycle}`;
+
+            const dueFormatted = new Date(`${dueDate}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+            const sendBillCheckbox = document.getElementById('cr_send_initial_bill_checkbox');
+            const sendBillLabel = document.getElementById('cr_send_initial_bill_label');
+            const sendBillText = document.getElementById('cr_send_initial_bill_text');
+            sendBillCheckbox.checked = document.getElementById('rental_send_initial_bill').value === '1';
+            sendBillCheckbox.disabled = status !== 'Active';
+            sendBillLabel.classList.toggle('opacity-50', status !== 'Active');
+            sendBillLabel.classList.toggle('cursor-not-allowed', status !== 'Active');
+            sendBillText.textContent = status === 'Active'
+                ? `Notify ${vendorName} and send the first ${formattedRate} ${cycle.toLowerCase()} bill, due ${dueFormatted}. The vendor can open and pay it in their portal.`
+                : 'Vendor billing is available once this contract is active.';
+            toggleInitialBillNotification();
 
             const agreeCheckbox = document.getElementById('cr_agree_checkbox');
             agreeCheckbox.checked = false;
@@ -594,6 +620,11 @@
             } else {
                 submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
             }
+        }
+
+        function toggleInitialBillNotification() {
+            const checkbox = document.getElementById('cr_send_initial_bill_checkbox');
+            document.getElementById('rental_send_initial_bill').value = checkbox.checked && !checkbox.disabled ? '1' : '0';
         }
 
         function executeRentalSubmit() {

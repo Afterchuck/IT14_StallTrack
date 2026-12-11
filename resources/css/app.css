@@ -219,6 +219,14 @@
     }
 
     @media (max-width: 640px) {
+        .vendor-portal main > header > div > span { @apply text-[11px]; }
+        .vendor-portal .vendor-mobile-detail-list { grid-template-columns: minmax(0, 1fr); row-gap: 0.25rem; }
+        .vendor-portal .vendor-mobile-detail-list dt:not(:first-child) { margin-top: 0.5rem; }
+        .vendor-portal .vendor-mobile-detail-list dd { overflow-wrap: anywhere; text-align: left !important; }
+        .vendor-portal .vendor-mobile-detail-list dd[class*="border-t"] { @apply border-t-0 pt-0; }
+        .vendor-portal .vendor-mobile-detail-list dt[class*="border-t"] { @apply mt-3; }
+        .vendor-portal .pagination { @apply max-w-full overflow-x-auto; }
+        .vendor-portal [data-payment-modal] { @apply p-3; }
         .field { @apply w-full; }
         .dashboard-actions, .form-actions, .vendor-form-actions, .vendor-modal-actions { @apply flex-wrap; }
         .vendor-management-hero, .rental-heading { @apply flex-col items-stretch; }

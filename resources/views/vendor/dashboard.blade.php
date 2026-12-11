@@ -6,12 +6,12 @@
         $nextDueBill = $bills->first();
     @endphp
 
-    <div class="mx-auto max-w-[1180px] px-5 py-8 md:px-8 md:py-10">
+    <div class="mx-auto max-w-[1180px] px-4 py-6 sm:px-5 sm:py-8 md:px-8 md:py-10">
         <p class="m-0 text-[10px] font-semibold tracking-[.12em] text-emerald-700">
             {{ $vendor?->stall_number ?: 'STALL PENDING ASSIGNMENT' }} · MUNICIPAL MARKET
         </p>
 
-        <section class="mb-8 mt-2 flex items-end justify-between gap-5">
+        <section class="mb-8 mt-2 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end sm:gap-5">
             <div>
                 <h1 class="m-0 text-[28px] font-bold tracking-[-.03em] text-slate-900">Good day, {{ $firstName }}</h1>
                 <p class="mb-0 mt-2 text-sm text-slate-500">Here is a quick view of your stall lease and payment records.</p>
@@ -79,7 +79,7 @@
                         <tbody>
                             @forelse ($vendorPayments->take(4) as $payment)
                                 <tr>
-                                    <td class="border-b border-slate-100 px-3 py-3 text-xs text-slate-600">{{ $payment->receipt_number }}</td>
+                                    <td class="border-b border-slate-100 px-3 py-3 text-xs text-slate-600">{{ $payment->stalltrack_reference }}</td>
                                     <td class="border-b border-slate-100 px-3 py-3 text-xs text-slate-600">{{ $payment->paid_at->format('M d, Y') }}</td>
                                     <td class="border-b border-slate-100 px-3 py-3 text-xs font-semibold text-slate-900">₱{{ number_format((float) $payment->amount, 2) }}</td>
                                     <td class="border-b border-slate-100 px-3 py-3 text-xs">

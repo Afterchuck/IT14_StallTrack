@@ -53,6 +53,61 @@ class MarketOperationsTest extends TestCase
             ->assertViewHas('vendors', fn ($vendors): bool => $vendors->isEmpty());
     }
 
+    public function test_admin_can_send_the_first_bill_and_notify_the_vendor_when_creating_an_active_rental(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $vendorUser = User::factory()->create(['role' => 'vendor']);
+        $vendor = Vendor::factory()->for($vendorUser)->create(['status' => 'Pending']);
+        $stall = Stall::factory()->create(['status' => 'Available', 'stall_number' => 'F-02']);
+
+        $this->actingAs($admin)->post(route('rentals.store'), [
+            'vendor_id' => $vendor->id,
+            'stall_id' => $stall->id,
+            'start_date' => '2026-12-01',
+            'end_date' => '2027-12-01',
+            'rent_amount' => '3500.00',
+            'billing_cycle' => 'Monthly',
+            'status' => 'Active',
+            'send_initial_bill' => '1',
+            'initial_bill_due_date' => '2026-12-08',
+        ])->assertSessionHasNoErrors()->assertRedirect(route('rentals'));
+
+        $rental = Rental::where('vendor_id', $vendor->id)->firstOrFail();
+        $bill = Bill::where('rental_id', $rental->id)->firstOrFail();
+
+        $this->assertSame('2026-12-01', $bill->period_start->toDateString());
+        $this->assertSame('2026-12-31', $bill->period_end->toDateString());
+        $this->assertSame('2026-12-08', $bill->due_date->toDateString());
+        $this->assertSame('3500.00', $bill->amount);
+        $this->assertSame(7, $rental->fresh()->billing_due_days);
+        $this->assertSame('Your rental bill is ready', $vendor->notifications()->firstOrFail()->data['title']);
+        $this->assertSame($bill->id, $vendor->notifications()->firstOrFail()->data['bill_id']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'bill_sent', 'subject_id' => $bill->id]);
+    }
+
+    public function test_vendor_billing_notification_is_only_sent_for_active_rentals(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $vendor = Vendor::factory()->create(['status' => 'Pending']);
+        $stall = Stall::factory()->create(['status' => 'Available']);
+
+        $this->actingAs($admin)->from(route('rentals'))->post(route('rentals.store'), [
+            'vendor_id' => $vendor->id,
+            'stall_id' => $stall->id,
+            'start_date' => '2026-12-01',
+            'end_date' => '2027-12-01',
+            'rent_amount' => '3500.00',
+            'billing_cycle' => 'Monthly',
+            'status' => 'Pending',
+            'send_initial_bill' => '1',
+            'initial_bill_due_date' => '2026-12-08',
+        ])->assertSessionHasErrors('send_initial_bill');
+
+        $this->assertDatabaseCount('rentals', 0);
+        $this->assertDatabaseCount('bills', 0);
+        $this->assertDatabaseCount('notifications', 0);
+    }
+
     public function test_stall_numbers_are_generated_and_skip_existing_numbers(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

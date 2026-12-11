@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class CollectorController extends Controller
@@ -22,37 +23,104 @@ class CollectorController extends Controller
         $data = $request->validate([
             'payment_method' => ['required', 'in:QR Pay,Cash'],
         ]);
+        $pendingCashSubmission = Payment::where('vendor_id', $vendor->id)
+            ->where('payment_method', 'Cash')
+            ->where('status', 'Recorded')
+            ->whereNotNull('submission_bill_id')
+            ->oldest('id')
+            ->first();
+
+        if ($pendingCashSubmission && $data['payment_method'] !== 'Cash') {
+            throw ValidationException::withMessages([
+                'payment_method' => 'Confirm the vendor cash submission using Cash after the payment has been received.',
+            ]);
+        }
+        if ($pendingCashSubmission) {
+            $pendingCashSubmission->load('submissionBill');
+
+            if (! $pendingCashSubmission->submissionBill || Bill::cents($pendingCashSubmission->submissionBill->balance) <= 0) {
+                throw ValidationException::withMessages([
+                    'payment_method' => 'This cash submission no longer belongs to an outstanding bill.',
+                ]);
+            }
+        }
+
         $rental = Rental::with('stall')->where('vendor_id', $vendor->id)->active()->latest()->first();
 
         abort_unless($rental !== null, 404);
 
-        $bill = $rental->bills()->outstanding()->orderBy('due_date')->first();
+        $cashSubmission = $data['payment_method'] === 'Cash' ? $pendingCashSubmission : null;
+        $bill = $cashSubmission?->submissionBill;
+
+        if (! $bill || Bill::cents($bill->balance) <= 0) {
+            $cashSubmission = null;
+            $bill = $rental->bills()->outstanding()->orderBy('due_date')->first();
+        }
 
         if ($bill === null) {
             return redirect()->route('collector.vendor', $vendor)
                 ->with('error', 'There is no outstanding bill to collect for this vendor.');
         }
 
-        $payment = DB::transaction(function () use ($data, $request, $bill): Payment {
-            $lockedBill = Bill::lockForUpdate()->findOrFail($bill->id);
-            $amount = (string) $lockedBill->balance;
+        $payment = DB::transaction(function () use ($data, $request, $bill, $vendor): Payment {
+            $lockedBill = Bill::where('vendor_id', $vendor->id)->lockForUpdate()->findOrFail($bill->id);
+            $billBalanceCents = Bill::cents($lockedBill->balance);
 
-            if (Bill::cents($amount) <= 0) {
+            if ($billBalanceCents <= 0) {
                 abort(422, 'This bill has already been paid.');
             }
 
-            $lockedBill->update(['paid_amount' => $lockedBill->amount]);
+            $cashSubmission = $data['payment_method'] === 'Cash'
+                ? Payment::where('vendor_id', $vendor->id)
+                    ->where('submission_bill_id', $lockedBill->id)
+                    ->where('payment_method', 'Cash')
+                    ->where('status', 'Recorded')
+                    ->oldest('id')
+                    ->lockForUpdate()
+                    ->first()
+                : null;
+            $cashTenderedCents = $cashSubmission
+                ? Bill::cents((string) ($cashSubmission->amount_received ?? $cashSubmission->amount))
+                : $billBalanceCents;
+            $amountCents = min(
+                $billBalanceCents,
+                $cashSubmission ? Bill::cents((string) $cashSubmission->amount) : $billBalanceCents,
+                $cashTenderedCents,
+            );
 
-            return $lockedBill->payments()->create([
+            if ($amountCents <= 0) {
+                abort(422, 'The confirmed payment amount must be greater than zero.');
+            }
+
+            if ($cashSubmission) {
+                $cashSubmission->update([
+                    'bill_id' => $lockedBill->id,
+                    'amount' => Bill::decimal($amountCents),
+                    'change_amount' => Bill::decimal(max(0, $cashTenderedCents - $amountCents)),
+                    'remaining_balance' => Bill::decimal(max(0, $billBalanceCents - $amountCents)),
+                    'paid_at' => today(),
+                    'status' => 'Paid',
+                    'recorded_by' => $request->user()->id,
+                    'notes' => 'Cash payment received and confirmed by collector.',
+                ]);
+                $lockedBill->syncPaidAmount();
+
+                return $cashSubmission;
+            }
+
+            $payment = $lockedBill->payments()->create([
                 'vendor_id' => $lockedBill->vendor_id,
                 'vendor_name' => $lockedBill->vendor_name,
-                'amount' => $amount,
+                'amount' => Bill::decimal($amountCents),
                 'paid_at' => today(),
                 'payment_method' => $data['payment_method'] === 'Cash' ? 'Cash' : 'Bank transfer',
                 'notes' => 'Collected by collector via '.$data['payment_method'].'.',
                 'status' => 'Paid',
                 'recorded_by' => $request->user()->id,
             ]);
+            $lockedBill->syncPaidAmount();
+
+            return $payment;
         });
 
         $payment->load('bill');
@@ -70,13 +138,26 @@ class CollectorController extends Controller
 
         abort_unless($rental !== null, 404);
 
-        $bill = $rental->bills->first();
+        $cashSubmission = Payment::with('submissionBill')
+            ->where('vendor_id', $vendor->id)
+            ->where('payment_method', 'Cash')
+            ->where('status', 'Recorded')
+            ->whereNotNull('submission_bill_id')
+            ->oldest('id')
+            ->first();
+        $bill = $cashSubmission?->submissionBill;
+
+        if (! $bill || Bill::cents($bill->balance) <= 0) {
+            $cashSubmission = null;
+            $bill = $rental->bills->first();
+        }
 
         return view('Collector.vendor', [
             'vendor' => $vendor,
             'rental' => $rental,
             'stall' => $rental->stall,
             'bill' => $bill,
+            'cashSubmission' => $cashSubmission,
             'payments' => Payment::where('vendor_id', $vendor->id)
                 ->where('status', 'Paid')
                 ->latest('paid_at')

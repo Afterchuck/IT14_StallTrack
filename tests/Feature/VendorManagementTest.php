@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Bill;
 use App\Models\Payment;
 use App\Models\Rental;
 use App\Models\Stall;
@@ -72,12 +73,20 @@ class VendorManagementTest extends TestCase
         ]);
 
         $this->actingAs($admin)->patch(route('vendors.payments.paid', [$vendor, $payment]))
+            ->assertSessionHasErrors('payment');
+        $this->assertSame('Recorded', $payment->fresh()->status);
+
+        $bill = Bill::factory()->for($vendor)->create(['amount' => '1200.00']);
+        $this->actingAs($admin)->patch(route('vendors.payments.paid', [$vendor, $payment]))
             ->assertRedirect(route('vendors.show', $vendor));
 
         $this->assertDatabaseHas('payments', [
             'id' => $payment->id,
+            'bill_id' => $bill->id,
             'status' => 'Paid',
         ]);
+        $this->assertSame('1200.00', $bill->fresh()->paid_amount);
+        $this->assertSame('Fully paid', $bill->fresh()->status);
 
         $this->actingAs($admin)->put(route('vendors.update', $vendor), [
             'name' => 'Vendor Updated',

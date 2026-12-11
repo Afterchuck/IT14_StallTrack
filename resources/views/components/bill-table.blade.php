@@ -19,11 +19,11 @@
                     <td><strong>₱{{ number_format((float) $bill->balance, 2) }}</strong></td>
                     <td>{{ $bill->due_date->format('M d, Y') }}</td>
                     <td>
-                        <span class="table-status {{ $bill->status === 'Paid' ? 'upcoming' : 'pending' }}">{{ $bill->status }}</span>
+                        <span class="table-status {{ $bill->status === 'Fully paid' ? 'upcoming' : 'pending' }}">{{ $bill->status }}</span>
                         @if ($bill->is_overdue)<small class="text-rose-700">Overdue</small>@endif
                     </td>
                     @if ($manage)
-                        <td><a href="{{ route('bills.show', $bill) }}">{{ $bill->status === 'Paid' ? 'Payment history' : 'Record payment' }}</a></td>
+                        <td><a href="{{ route('bills.show', $bill) }}">{{ $bill->status === 'Fully paid' ? 'Payment history' : 'Record payment' }}</a></td>
                     @else
                         <td class="space-y-2">
                             @forelse ($bill->payments->where('status', 'Paid') as $payment)

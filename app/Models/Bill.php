@@ -61,6 +61,44 @@ class Bill extends Model
             ->orWhereRaw("contract_number LIKE ? ESCAPE '!'", [$term]));
     }
 
+    /**
+     * Total of the verified (approved) payments linked to this bill, in centavos.
+     * Pending, rejected and reversed payments never count.
+     */
+    public function verifiedPaidCents(): int
+    {
+        return $this->payments()
+            ->where('status', Payment::STATUS_APPROVED)
+            ->pluck('amount')
+            ->sum(fn (string $amount): int => self::cents($amount));
+    }
+
+    /**
+     * Store paid_amount as the sum of verified payments so the balance is always
+     * total billed minus total verified, never a running counter that can drift.
+     * Call inside the transaction that locked this bill.
+     */
+    public function syncPaidAmount(): void
+    {
+        $this->update(['paid_amount' => self::decimal($this->verifiedPaidCents())]);
+    }
+
+    /**
+     * Bills that already cover part of a period for the same vendor and stall or rental.
+     *
+     * @param  Builder<Bill>  $query
+     * @return Builder<Bill>
+     */
+    public function scopeOverlappingPeriod(Builder $query, int $vendorId, ?int $rentalId, ?string $stallNumber, string $start, string $end): Builder
+    {
+        return $query->where('vendor_id', $vendorId)
+            ->where(fn (Builder $bills) => $bills->whereNull('rental_id')
+                ->when($rentalId, fn (Builder $sameRental) => $sameRental->orWhere('rental_id', $rentalId))
+                ->when($stallNumber, fn (Builder $sameStall) => $sameStall->orWhere('stall_number', $stallNumber)))
+            ->whereDate('period_start', '<=', $end)
+            ->whereDate('period_end', '>=', $start);
+    }
+
     public function getBalanceAttribute(): string
     {
         return self::decimal(self::cents($this->amount) - self::cents($this->paid_amount ?? '0'));
@@ -69,7 +107,7 @@ class Bill extends Model
     public function getStatusAttribute(): string
     {
         if (self::cents($this->balance) === 0) {
-            return 'Paid';
+            return 'Fully paid';
         }
 
         return self::cents($this->paid_amount ?? '0') > 0 ? 'Partially paid' : 'Unpaid';

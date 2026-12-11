@@ -10,7 +10,7 @@ requests.
   announcements, reports, and support requests.
 - **Vendor:** view the dashboard, stall and lease details, outstanding bills,
   payment history, notices, and support information; submit payments using
-  GCash or Maya and view receipts.
+  E-Wallet or Maya and view receipts.
 - **Collector:** view assigned rental information and collection details.
 
 ## Vendor and Stall Updates

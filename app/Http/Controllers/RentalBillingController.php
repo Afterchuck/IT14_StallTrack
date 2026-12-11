@@ -163,14 +163,13 @@ class RentalBillingController extends Controller
 
     private function overlappingBill(Rental $rental, string $start, string $end): ?Bill
     {
-        return Bill::where('vendor_id', $rental->vendor_id)
-            ->where(fn ($query) => $query->where('rental_id', $rental->id)->orWhereNull('rental_id'))
-            ->where('period_start', '<=', $end)->where('period_end', '>=', $start)->first();
+        return Bill::overlappingPeriod($rental->vendor_id, $rental->id, $rental->stall?->stall_number, $start, $end)->first();
     }
 
     private function billOverlapsPeriod(Bill $bill, Rental $rental, string $start, string $end): bool
     {
-        return ($bill->rental_id === $rental->id || $bill->rental_id === null)
+        return ($bill->rental_id === $rental->id || $bill->rental_id === null
+            || ($rental->stall?->stall_number !== null && $bill->stall_number === $rental->stall->stall_number))
             && $bill->vendor_id === $rental->vendor_id
             && $bill->period_start->lte($end)
             && $bill->period_end->gte($start);

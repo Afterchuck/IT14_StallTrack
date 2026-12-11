@@ -85,7 +85,7 @@ class BillingTest extends TestCase
             ->assertSessionHasNoErrors()->assertRedirect();
         $secondReceipt = Payment::where('bill_id', $bill->id)->where('receipt_number', '!=', $firstReceipt)->value('receipt_number');
         $this->assertNotSame($firstReceipt, $secondReceipt);
-        $this->assertSame('Paid', $bill->fresh()->status);
+        $this->assertSame('Fully paid', $bill->fresh()->status);
         $this->assertSame('0.00', $bill->fresh()->balance);
         $this->assertSame('Unpaid', $nextBill->fresh()->status);
         $this->actingAs($user)->get(route('vendor.bills.show', $bill))
@@ -93,7 +93,7 @@ class BillingTest extends TestCase
             ->assertSee('View')
             ->assertSee('data-receipt-number="'.$secondReceipt.'"', false);
         $this->actingAs($admin);
-        $this->get(route('payments', ['status' => 'Paid']))
+        $this->get(route('payments', ['status' => 'Fully paid']))
             ->assertViewHas('bills', fn ($bills): bool => $bills->contains('id', $bill->id));
         $this->get(route('dashboard'))->assertViewHas('outstandingBills', fn ($bills): bool => ! $bills->contains('id', $bill->id));
         $this->assertDatabaseCount('payments', 2);
@@ -132,7 +132,7 @@ class BillingTest extends TestCase
         $this->post(route('bills.payments.store', $bill), $this->paymentData('0.20'))->assertSessionHasNoErrors();
 
         $this->assertSame('0.00', $bill->fresh()->balance);
-        $this->assertSame('Paid', $bill->fresh()->status);
+        $this->assertSame('Fully paid', $bill->fresh()->status);
         $this->post(route('bills.payments.store', $bill), $this->paymentData('0.01'))->assertSessionHasErrors('amount');
         $this->assertDatabaseCount('payments', 2);
     }
