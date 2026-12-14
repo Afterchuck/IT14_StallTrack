@@ -218,7 +218,7 @@
                             <td>
                                 {{ $payment->reference_number ?: '—' }}
                                 @if ($payment->proof_path)
-                                    <small><a href="{{ route('payments.proof', $payment) }}" target="_blank" rel="noopener">View proof</a></small>
+                                    <div class="mt-1"><x-proof-viewer :payment="$payment" /></div>
                                 @endif
                             </td>
                             <td>{{ $payment->status === 'Paid' ? 'Confirmed' : ($payment->status === 'Recorded' ? 'Pending review' : $payment->status) }}</td>

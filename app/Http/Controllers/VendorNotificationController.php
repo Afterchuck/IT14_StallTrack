@@ -59,8 +59,11 @@ class VendorNotificationController extends Controller
         $vendor = Vendor::forUser($request->user());
         abort_unless($vendor, 404);
 
+        $bill = $vendor->bills()->with('payments')->findOrFail($bill);
+
         return view('vendor.bill', [
-            'bill' => $vendor->bills()->with('payments')->findOrFail($bill),
+            'bill' => $bill,
+            'transactions' => $bill->transactions()->get(),
         ]);
     }
 }

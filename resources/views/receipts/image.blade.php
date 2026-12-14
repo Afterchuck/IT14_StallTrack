@@ -3,12 +3,8 @@
     $isCash = $payment->payment_method === 'Cash';
     $isOfficial = $payment->hasOfficialReceipt();
     $stallNumber = $receiptBill?->stall_number ?: $payment->vendor?->stall_number;
-    $statusLabel = match (true) {
-        $isOfficial => $isCash ? 'PAID / CONFIRMED' : 'PAID / VERIFIED',
-        $payment->status === 'Recorded' => 'AWAITING CASH COLLECTION',
-        $payment->status === \App\Models\Payment::STATUS_PENDING_VERIFICATION => 'PENDING VERIFICATION',
-        default => strtoupper((string) $payment->status),
-    };
+    $statusLabel = $payment->receiptStatusLabel();
+    $summary = $payment->billSummary();
     $confirmedAt = $payment->confirmed_at ?? $payment->reviewed_at ?? $payment->updated_at;
     $rows = [
         ['StallTrack reference number', $payment->stalltrack_reference],
@@ -16,8 +12,18 @@
         ['Bill number', $receiptBill ? '#'.$receiptBill->id : 'Not linked to a bill'],
         ['Stall number', $stallNumber ?: 'Not assigned'],
         ['Billing period', $receiptBill ? $receiptBill->period_start->format('M d, Y').' - '.$receiptBill->period_end->format('M d, Y') : 'Not linked to a bill'],
-        [$isOfficial ? 'Amount paid' : 'Amount submitted', 'PHP '.number_format((float) $payment->amount, 2)],
     ];
+
+    if ($summary) {
+        $rows[] = ['Total billing amount', 'PHP '.number_format((float) $summary['bill_total'], 2)];
+    }
+
+    $rows[] = [$isOfficial ? 'Amount paid (this transaction)' : 'Amount submitted', 'PHP '.number_format((float) $payment->amount, 2)];
+
+    if ($summary) {
+        $rows[] = [$isOfficial ? 'Total paid so far' : 'Total confirmed so far', 'PHP '.number_format((float) $summary['paid_to_date'], 2)];
+        $rows[] = [$isOfficial ? 'Remaining balance' : 'Remaining balance (before confirmation)', 'PHP '.number_format((float) $summary['remaining'], 2)];
+    }
 
     if ($isOfficial && $isCash && $payment->amount_received !== null) {
         $rows[] = ['Cash received', 'PHP '.number_format((float) $payment->amount_received, 2)];
@@ -60,7 +66,7 @@
     <line x1="54" y1="132" x2="746" y2="132" stroke="#065f46" stroke-width="3"/>
 
     <rect x="54" y="150" width="692" height="166" rx="14" fill="#ecfdf5"/>
-    <text x="400" y="192" text-anchor="middle" fill="#64748b" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" letter-spacing="2">{{ $isOfficial ? 'AMOUNT PAID' : 'AMOUNT SUBMITTED' }}</text>
+    <text x="400" y="192" text-anchor="middle" fill="#64748b" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" letter-spacing="2">{{ $isOfficial ? 'AMOUNT PAID (THIS TRANSACTION)' : 'AMOUNT SUBMITTED' }}</text>
     <text x="400" y="240" text-anchor="middle" fill="#064e3b" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="800">PHP {{ number_format((float) $payment->amount, 2) }}</text>
     <rect x="{{ $isOfficial ? 293 : 267 }}" y="260" width="{{ $isOfficial ? 214 : 266 }}" height="34" rx="17" fill="{{ $isOfficial ? '#d1fae5' : '#fef3c7' }}"/>
     <text x="400" y="282" text-anchor="middle" fill="{{ $isOfficial ? '#065f46' : '#92400e' }}" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="800" letter-spacing="1">{{ $statusLabel }}</text>

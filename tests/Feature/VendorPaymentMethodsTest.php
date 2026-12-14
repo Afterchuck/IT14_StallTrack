@@ -48,7 +48,8 @@ class VendorPaymentMethodsTest extends TestCase
             ->assertSee('Yes, submit payment')
             ->assertSee('payment-channel-qrs/e-wallet.png')
             ->assertSee('Bring the selected amount to Market Administration.')
-            ->assertSee('Scan the QR code and pay, then add your receipt, account details and reference number using Payment Proof.')
+            ->assertSee('Scan the QR code and pay, then add your receipt and reference number with the Upload receipt button on your Payments page.')
+            ->assertDontSee('data-open-payment-proof', false)
             ->assertDontSee('E-Wallet account name')
             ->assertDontSee('E-Wallet account number')
             ->assertDontSee('id="reference-number-e-wallet', false)
@@ -272,7 +273,8 @@ class VendorPaymentMethodsTest extends TestCase
             ->assertOk()
             ->assertSee('EWALLET-123')
             ->assertSee('Vendor Account')
-            ->assertSee('09171234567')
+            ->assertDontSee('09171234567')
+            ->assertDontSee('account number')
             ->assertSee('Approve payment')
             ->assertSee($bill->stall_number)
             ->assertSee($bill->period_start->format('M d, Y'))
@@ -499,11 +501,8 @@ class VendorPaymentMethodsTest extends TestCase
 
         $this->actingAs($user)->get(route('vendor.payment.create'))
             ->assertOk()
-            ->assertSee('Payment Proof')
-            ->assertSee('id="proof-account-name"', false)
-            ->assertSee('id="proof-reference-number"', false)
-            ->assertSee('This proof will be added to your E-Wallet payment of PHP 400.00')
-            ->assertDontSee('id="proof-amount"', false)
+            ->assertDontSee('data-open-payment-proof', false)
+            ->assertDontSee('id="proof-account-name"', false)
             ->assertDontSee('New E-Wallet payment');
 
         $this->post(route('vendor.payment.proof.store'), [
@@ -528,6 +527,47 @@ class VendorPaymentMethodsTest extends TestCase
             ->assertDontSee('Waiting for the vendor to upload payment proof');
     }
 
+    public function test_vendor_uploads_a_receipt_for_a_chosen_pending_e_wallet_payment_from_the_payments_list(): void
+    {
+        Storage::fake('local');
+        [$user, $vendor, $bill] = $this->vendorWithOutstandingBill();
+        $pending = fn (string $amount): Payment => Payment::factory()->for($vendor)->create([
+            'amount' => $amount, 'payment_method' => 'E-Wallet', 'submission_bill_id' => $bill->id, 'status' => 'Pending Verification',
+        ]);
+        $older = $pending('300.00');
+        $newer = $pending('200.00');
+        $cash = Payment::factory()->for($vendor)->create(['payment_method' => 'Cash', 'submission_bill_id' => $bill->id, 'status' => 'Recorded']);
+        $otherVendorPayment = Payment::factory()->create(['payment_method' => 'E-Wallet', 'status' => 'Pending Verification']);
+
+        $this->actingAs($user)->get(route('vendor.payments'))
+            ->assertOk()
+            ->assertSee('id="row-proof-'.$older->id.'"', false)
+            ->assertSee('id="row-proof-'.$newer->id.'"', false)
+            ->assertDontSee('id="row-proof-'.$cash->id.'"', false)
+            ->assertSee('Upload receipt');
+
+        $this->post(route('vendor.payment.proof.store'), [
+            'payment_id' => $older->id,
+            'account_name' => 'Receipt Name',
+            'reference_number' => 'ROW-REF-1',
+            'proof' => UploadedFile::fake()->image('receipt.png'),
+        ])->assertRedirect(route('vendor.payments'))->assertSessionHasNoErrors();
+
+        $this->assertSame('ROW-REF-1', $older->fresh()->reference_number);
+        Storage::disk('local')->assertExists($older->fresh()->proof_path);
+        $this->assertNull($newer->fresh()->reference_number);
+        $this->assertSame(4, Payment::count());
+        $this->get(route('vendor.payments'))->assertOk()->assertSee('Replace receipt');
+
+        foreach ([$cash, $otherVendorPayment] as $notAllowed) {
+            $this->post(route('vendor.payment.proof.store'), [
+                'payment_id' => $notAllowed->id, 'account_name' => 'X', 'account_number' => '1', 'reference_number' => 'ROW-REF-X',
+                'proof' => UploadedFile::fake()->image('receipt.png'),
+            ])->assertSessionHasErrors('payment_id');
+            $this->assertNull($notAllowed->fresh()->reference_number);
+        }
+    }
+
     public function test_payment_proof_requires_receipt_and_reference_and_rejects_a_reused_reference(): void
     {
         Storage::fake('local');
@@ -536,7 +576,8 @@ class VendorPaymentMethodsTest extends TestCase
         $pendingPayment = Payment::factory()->for($vendor)->create(['payment_method' => 'E-Wallet', 'status' => 'Pending Verification']);
 
         $this->actingAs($user)->post(route('vendor.payment.proof.store'), [])
-            ->assertSessionHasErrors(['account_name', 'account_number', 'reference_number', 'proof'])
+            ->assertSessionHasErrors(['account_name', 'reference_number', 'proof'])
+            ->assertSessionDoesntHaveErrors('account_number')
             ->assertSessionDoesntHaveErrors('amount');
         $this->post(route('vendor.payment.proof.store'), ['account_name' => 'A', 'account_number' => '09170000000', 'reference_number' => 'used-ref', 'proof' => UploadedFile::fake()->image('receipt.png')])
             ->assertSessionHasErrors('reference_number');
@@ -559,7 +600,7 @@ class VendorPaymentMethodsTest extends TestCase
 
         $this->actingAs($user)->get(route('vendor.payment.create'))
             ->assertOk()
-            ->assertSee('id="proof-amount"', false)
+            ->assertDontSee('id="proof-amount"', false)
             ->assertDontSee('id="proof-payment-id"', false)
             ->assertDontSee('id="proof-bill-id"', false);
 

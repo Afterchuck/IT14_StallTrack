@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Receipt {{ $payment->stalltrack_reference }} · StallTrack</title>
     @include('receipts.partials.styles')
+    @vite(['resources/js/app.js'])
     <style>
         body { background: #f1f5f9; margin: 0; padding: 32px 16px; }
     </style>

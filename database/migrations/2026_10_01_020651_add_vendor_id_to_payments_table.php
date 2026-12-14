@@ -19,7 +19,10 @@ return new class extends Migration
         if (Schema::hasColumn('vendors', 'name')) {
             DB::statement('UPDATE payments SET vendor_id = (SELECT id FROM vendors WHERE vendors.name = payments.vendor_name) WHERE vendor_id IS NULL');
         } elseif (Schema::hasColumn('vendors', 'first_name') && Schema::hasColumn('vendors', 'last_name')) {
-            DB::statement("UPDATE payments SET vendor_id = (SELECT id FROM vendors WHERE CONCAT(vendors.first_name, ' ', vendors.last_name) = payments.vendor_name) WHERE vendor_id IS NULL");
+            $fullName = DB::getDriverName() === 'sqlite'
+                ? "vendors.first_name || ' ' || vendors.last_name"
+                : "CONCAT(vendors.first_name, ' ', vendors.last_name)";
+            DB::statement("UPDATE payments SET vendor_id = (SELECT id FROM vendors WHERE {$fullName} = payments.vendor_name) WHERE vendor_id IS NULL");
         }
     }
 

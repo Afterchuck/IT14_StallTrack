@@ -16,7 +16,7 @@
                 @elseif ($popupPayment->payment_method === 'Cash')
                     Your cash payment request was submitted. Bring the amount to Market Administration; your official receipt appears once the cash is received and confirmed.
                 @elseif (! $popupPayment->reference_number)
-                    Your E-Wallet payment was submitted. Next, open Payment Proof to add your receipt, account details and transaction reference number.
+                    Your E-Wallet payment was submitted. Next, go to your Payments page and click Upload receipt to add your receipt and transaction reference number.
                 @else
                     Your E-Wallet payment details were submitted and are waiting for verification. Your official receipt appears once Market Administration approves the payment.
                 @endif

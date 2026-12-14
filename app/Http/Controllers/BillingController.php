@@ -197,7 +197,6 @@ class BillingController extends Controller
                 $payments->where(function (Builder $query) use ($search): void {
                     $query->where('vendor_name', 'like', '%'.$search.'%')
                         ->orWhere('account_name', 'like', '%'.$search.'%')
-                        ->orWhere('account_number', 'like', '%'.$search.'%')
                         ->orWhere('reference_number', 'like', '%'.$search.'%')
                         ->orWhere('stalltrack_reference', 'like', '%'.$search.'%')
                         ->orWhere('receipt_number', 'like', '%'.$search.'%');
@@ -282,7 +281,7 @@ class BillingController extends Controller
             }
 
             if (blank($lockedPayment->reference_number)) {
-                throw ValidationException::withMessages(['payment' => 'This payment has no transaction reference number yet. Wait for the vendor to add it through Payment Proof before approving.']);
+                throw ValidationException::withMessages(['payment' => 'This payment has no transaction reference number yet. Wait for the vendor to upload their receipt and reference number before approving.']);
             }
 
             if (Payment::eWalletReferenceIsTaken($lockedPayment->reference_number, $lockedPayment->id, approvedOnly: true)) {

@@ -104,9 +104,7 @@
                                 @endif
                                 <div class="rounded-md bg-slate-50 p-3"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Payment amount</dt><dd class="mt-1 font-bold text-slate-900">PHP {{ number_format((float) $payment->amount, 2) }}</dd></div>
                                 @unless ($isCash)
-                                    <div class="rounded-md bg-slate-50 p-3"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">E-wallet account name</dt><dd class="mt-1 break-words font-bold text-slate-900">{{ $payment->account_name ?: 'Not provided' }}</dd></div>
-                                    <div class="rounded-md bg-slate-50 p-3"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">E-wallet account number</dt><dd class="mt-1 break-all font-bold text-slate-900">{{ $payment->account_number ?: 'Not provided' }}</dd></div>
-                                @endunless
+                                    <div class="rounded-md bg-slate-50 p-3"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">E-wallet account name</dt><dd class="mt-1 break-words font-bold text-slate-900">{{ $payment->account_name ?: 'Not provided' }}</dd></div>                                @endunless
                                 <div class="rounded-md bg-slate-50 p-3"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Billing period</dt><dd class="mt-1 font-semibold text-slate-900">
                                     @if ($bill)
                                         {{ $bill->period_start->format('M d, Y') }} – {{ $bill->period_end->format('M d, Y') }}
@@ -148,7 +146,7 @@
                             @endif
 
                             @if ($isPending && ! $isCash && ! $payment->reference_number)
-                                <p class="mb-0 mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">Waiting for the vendor to add the receipt, account details and transaction reference number through Payment Proof. Approval is available after that.</p>
+                                <p class="mb-0 mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">Waiting for the vendor to upload the receipt and transaction reference number. Approval is available after that.</p>
                             @endif
 
                             @if ($isPending && ! $isCash)
@@ -162,7 +160,7 @@
                                             @if ($payment->reference_number)
                                                 <li>The receipt shows reference <strong class="break-all">{{ $payment->reference_number }}</strong>.</li>
                                             @endif
-                                            <li>The sender matches {{ $payment->account_name ?: 'the vendor' }}{{ $payment->account_number ? ' ('.$payment->account_number.')' : '' }}.</li>
+                                            <li>The sender matches {{ $payment->account_name ?: 'the vendor' }}.</li>
                                         </ul>
                                         <label class="mt-3 flex items-start gap-2 text-sm text-slate-800"><input class="mt-1" type="checkbox" name="confirmed" value="1" required><span>I checked the e-wallet account against these details.</span></label>
                                         <button class="app-btn-primary mt-3 w-full" type="submit">Approve payment</button>

@@ -312,9 +312,8 @@ class AuthController extends Controller
             ->orderByDesc('is_default')
             ->orderBy('provider')
             ->get();
-        $proofTargetPayment = $this->paymentAwaitingProof($vendor?->id ?? 0)->first();
 
-        return view('vendor.payment-create', compact('vendor', 'bills', 'paymentChannels', 'proofTargetPayment'));
+        return view('vendor.payment-create', compact('vendor', 'bills', 'paymentChannels'));
     }
 
     /**
@@ -333,7 +332,21 @@ class AuthController extends Controller
     }
 
     /**
+     * The vendor's e-wallet payments still pending verification, whose receipt and reference can still be uploaded or replaced.
+     *
+     * @return Builder<Payment>
+     */
+    private function paymentAcceptingProof(int $vendorId): Builder
+    {
+        return Payment::query()
+            ->where('vendor_id', $vendorId)
+            ->where('status', Payment::STATUS_PENDING_VERIFICATION)
+            ->where('payment_method', '!=', 'Cash');
+    }
+
+    /**
      * Save the e-wallet account details, transaction reference and (if needed) receipt.
+     * When the vendor picks a payment (payment_id), they go to that pending e-wallet payment.
      * They are attached to the vendor's latest e-wallet submission still missing a reference; if there is none,
      * they become a new pending e-wallet submission for the oldest outstanding bill.
      */
@@ -342,7 +355,13 @@ class AuthController extends Controller
         $vendor = $this->currentVendor();
         abort_unless($vendor, 403);
 
-        $targetPayment = $this->paymentAwaitingProof($vendor->id)->first();
+        $chosenPaymentId = $request->integer('payment_id') ?: null;
+        $targetPayment = $chosenPaymentId
+            ? $this->paymentAcceptingProof($vendor->id)->find($chosenPaymentId)
+            : $this->paymentAwaitingProof($vendor->id)->first();
+        if ($chosenPaymentId && ! $targetPayment) {
+            throw ValidationException::withMessages(['payment_id' => 'Receipts can only be uploaded for your e-wallet payments that are still pending verification.']);
+        }
         $isNewSubmission = $targetPayment === null;
         if ($isNewSubmission && ! Bill::where('vendor_id', $vendor->id)->outstanding()->exists()) {
             throw ValidationException::withMessages([
@@ -353,7 +372,6 @@ class AuthController extends Controller
         $validated = $request->validate([
             'amount' => [Rule::requiredIf($isNewSubmission), 'nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'account_name' => ['required', 'string', 'max:120'],
-            'account_number' => ['required', 'string', 'max:40'],
             'reference_number' => ['required', 'string', 'max:100'],
             'proof' => [Rule::requiredIf($isNewSubmission || blank($targetPayment?->proof_path)), 'nullable', 'image', 'mimes:jpg,jpeg,png', 'max:5120'],
         ]);
@@ -367,12 +385,14 @@ class AuthController extends Controller
         }
 
         try {
-            [$payment, $replacedProofPath] = DB::transaction(function () use ($validated, $vendor, $proofPath, $isNewSubmission): array {
+            [$payment, $replacedProofPath] = DB::transaction(function () use ($validated, $vendor, $proofPath, $isNewSubmission, $chosenPaymentId): array {
                 $referenceNumber = trim($validated['reference_number']);
-                $payment = $this->paymentAwaitingProof($vendor->id)->lockForUpdate()->first();
+                $payment = $chosenPaymentId
+                    ? $this->paymentAcceptingProof($vendor->id)->lockForUpdate()->find($chosenPaymentId)
+                    : $this->paymentAwaitingProof($vendor->id)->lockForUpdate()->first();
 
                 if (! $payment && ! $isNewSubmission) {
-                    throw ValidationException::withMessages(['reference_number' => 'Your e-wallet payment was already updated. Please open Payment Proof again.']);
+                    throw ValidationException::withMessages(['reference_number' => 'Your e-wallet payment was already updated. Please use Upload receipt on your Payments page again.']);
                 }
 
                 if (Payment::eWalletReferenceIsTaken($referenceNumber, $payment?->id)) {
@@ -383,7 +403,6 @@ class AuthController extends Controller
                     $replacedProofPath = $proofPath ? $payment->proof_path : null;
                     $payment->update([
                         'account_name' => $validated['account_name'],
-                        'account_number' => $validated['account_number'],
                         'reference_number' => $referenceNumber,
                         'proof_path' => $proofPath ?? $payment->proof_path,
                     ]);
@@ -397,9 +416,7 @@ class AuthController extends Controller
                         'amount' => 'All your bills have been paid. There are no outstanding bills to submit a payment for.',
                     ]);
                 }
-                if (Bill::cents((string) $validated['amount']) > Bill::cents($bill->balance)) {
-                    throw ValidationException::withMessages(['amount' => 'The amount cannot be more than your bill balance of PHP '.number_format((float) $bill->balance, 2).'.']);
-                }
+                $this->ensureAmountFitsUnreservedBalance($bill, (string) $validated['amount']);
 
                 $payment = Payment::create([
                     'vendor_id' => $vendor->id,
@@ -409,7 +426,6 @@ class AuthController extends Controller
                     'payment_method' => PaymentChannel::where('is_enabled', true)->orderByDesc('is_default')->value('provider') ?? 'E-Wallet',
                     'reference_number' => $referenceNumber,
                     'account_name' => $validated['account_name'],
-                    'account_number' => $validated['account_number'],
                     'proof_path' => $proofPath,
                     'submission_bill_id' => $bill?->id,
                     'status' => Payment::STATUS_PENDING_VERIFICATION,
@@ -440,6 +456,24 @@ class AuthController extends Controller
         return redirect()->route('vendor.payments')
             ->with('success', 'Payment proof uploaded. Market Administration will check it before approving your payment.')
             ->with('submitted_payment_id', $payment->id);
+    }
+
+    /**
+     * Reject a vendor payment larger than what is still unpaid on the bill once the vendor's other
+     * submissions awaiting review are set aside. Call inside the transaction that locked the bill.
+     */
+    private function ensureAmountFitsUnreservedBalance(Bill $bill, string $amount): void
+    {
+        $awaitingReviewCents = $bill->awaitingReviewCents();
+        $payableCents = max(0, Bill::cents($bill->balance) - $awaitingReviewCents);
+
+        if (Bill::cents($amount) <= $payableCents) {
+            return;
+        }
+
+        throw ValidationException::withMessages(['amount' => $awaitingReviewCents > 0
+            ? 'You can pay up to PHP '.number_format($payableCents / 100, 2).' right now. Your remaining balance is PHP '.number_format((float) $bill->balance, 2).', and PHP '.number_format($awaitingReviewCents / 100, 2).' of it is already waiting for Market Administration to confirm.'
+            : 'The amount cannot be more than your remaining balance of PHP '.number_format((float) $bill->balance, 2).'.']);
     }
 
     public function showVendorPaymentSubmission(Payment $payment): View
@@ -561,9 +595,7 @@ class AuthController extends Controller
                         throw ValidationException::withMessages(['bill_id' => 'This billing period is already fully paid. No further payment is needed.']);
                     }
 
-                    if (Bill::cents((string) $validated['amount']) > Bill::cents($bill->balance)) {
-                        throw ValidationException::withMessages(['amount' => 'The submitted amount cannot be more than the bill balance.']);
-                    }
+                    $this->ensureAmountFitsUnreservedBalance($bill, (string) $validated['amount']);
 
                     if ($validated['payment_method'] === 'Cash'
                         && Payment::where('vendor_id', $vendor->id)

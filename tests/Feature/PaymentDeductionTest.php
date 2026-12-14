@@ -181,9 +181,17 @@ class PaymentDeductionTest extends TestCase
     public function test_a_verified_payment_cannot_exceed_the_remaining_balance(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
-        [$vendorUser, , $bill] = $this->vendorWithDecemberBill();
+        [$vendorUser, $vendor, $bill] = $this->vendorWithDecemberBill();
         $first = $this->submitEWalletPayment($vendorUser, $bill, '1000.00');
-        $second = $this->submitEWalletPayment($vendorUser, $bill, '500.00');
+
+        $this->actingAs($vendorUser)->post(route('vendor.payment.store'), [
+            'bill_id' => $bill->id, 'amount' => '500.00', 'paid_at' => today()->toDateString(), 'payment_method' => 'Cash', 'confirmed' => 1,
+        ])->assertSessionHasErrors('amount');
+
+        $second = Payment::factory()->for($vendor)->create([
+            'vendor_name' => $vendor->name, 'amount' => '500.00', 'payment_method' => 'E-Wallet', 'reference_number' => 'LEGACY-OVERLAP',
+            'submission_bill_id' => $bill->id, 'status' => Payment::STATUS_PENDING_VERIFICATION,
+        ]);
 
         $this->actingAs($admin)->patch(route('payments.verifications.verify', $first), ['confirmed' => 1])->assertSessionHasNoErrors();
         $this->patch(route('payments.verifications.verify', $second), ['confirmed' => 1])->assertSessionHasErrors('amount');
@@ -213,6 +221,84 @@ class PaymentDeductionTest extends TestCase
         ])->assertSessionHasErrors('period_start');
 
         $this->assertSame(1, Bill::where('vendor_id', $vendor->id)->count());
+    }
+
+    public function test_each_receipt_shows_the_running_totals_of_a_bill_paid_500_then_600_then_400(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$vendorUser, , $bill] = $this->vendorWithDecemberBill('1500.00');
+
+        $first = $this->submitEWalletPayment($vendorUser, $bill, '500.00');
+        $this->actingAs($admin)->patch(route('payments.verifications.verify', $first), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->assertBalance($bill, '1000.00', 'Partially paid');
+        $this->actingAs($vendorUser)->get(route('vendor.bills.show', $bill))->assertOk()->assertSee('Pay this bill');
+
+        $second = $this->submitCashPayment($vendorUser, $bill, '600.00');
+        $this->actingAs($admin)->patch(route('payments.verifications.confirm-cash', $second), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->assertBalance($bill, '400.00', 'Partially paid');
+
+        $third = $this->submitEWalletPayment($vendorUser, $bill, '400.00');
+        $this->actingAs($admin)->patch(route('payments.verifications.verify', $third), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->assertBalance($bill, '0.00', 'Fully paid');
+        $this->assertSame('1500.00', $bill->fresh()->amount);
+        $this->assertSame(1, Bill::where('vendor_id', $bill->vendor_id)->count());
+
+        $expectedReceipts = [
+            [$first, '500.00', '500.00', '1000.00', 'PARTIALLY PAID'],
+            [$second, '600.00', '1100.00', '400.00', 'PARTIALLY PAID'],
+            [$third, '400.00', '1500.00', '0.00', 'PAID / CONFIRMED'],
+        ];
+        foreach ($expectedReceipts as [$payment, $thisPayment, $paidToDate, $remaining, $status]) {
+            $summary = $payment->fresh(['bill', 'submissionBill'])->billSummary();
+            $this->assertSame(['bill_total' => '1500.00', 'this_payment' => $thisPayment, 'paid_to_date' => $paidToDate, 'remaining' => $remaining, 'status' => $status], $summary);
+            $this->actingAs($vendorUser)->get(route('vendor.payment.receipt', $payment))
+                ->assertOk()
+                ->assertSee($status)
+                ->assertSeeInOrder(['Total billing amount', 'PHP 1,500.00', 'Amount paid (this transaction)', 'PHP '.number_format((float) $thisPayment, 2), 'Total paid so far', 'PHP '.number_format((float) $paidToDate, 2), 'Remaining balance', 'PHP '.number_format((float) $remaining, 2)]);
+        }
+
+        $this->actingAs($vendorUser)->get(route('vendor.bills.show', $bill))
+            ->assertOk()
+            ->assertDontSee('Pay this bill')
+            ->assertSee('This bill is fully paid')
+            ->assertSee($first->stalltrack_reference)
+            ->assertSee($second->stalltrack_reference)
+            ->assertSee($third->stalltrack_reference);
+    }
+
+    public function test_bill_page_lists_pending_and_rejected_submissions_alongside_confirmed_payments(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$vendorUser, , $bill] = $this->vendorWithDecemberBill('1500.00');
+
+        $confirmed = $this->submitEWalletPayment($vendorUser, $bill, '500.00');
+        $this->actingAs($admin)->patch(route('payments.verifications.verify', $confirmed), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $rejected = $this->submitEWalletPayment($vendorUser, $bill, '200.00');
+        $this->actingAs($admin)->patch(route('payments.verifications.reject', $rejected), ['rejection_reason' => 'No matching transfer.'])->assertSessionHasNoErrors();
+        $pending = $this->submitCashPayment($vendorUser, $bill, '300.00');
+
+        $this->actingAs($vendorUser)->get(route('vendor.bills.show', $bill))
+            ->assertOk()
+            ->assertSee('Pay this bill')
+            ->assertSeeInOrder([$confirmed->stalltrack_reference, 'Confirmed'])
+            ->assertSeeInOrder([$rejected->stalltrack_reference, 'Rejected'])
+            ->assertSeeInOrder([$pending->stalltrack_reference, 'Awaiting cash collection']);
+        $this->assertBalance($bill, '1000.00', 'Partially paid');
+    }
+
+    public function test_vendor_cannot_submit_more_than_the_balance_left_after_payments_awaiting_review(): void
+    {
+        [$vendorUser, $vendor, $bill] = $this->vendorWithDecemberBill('1500.00');
+
+        $this->submitEWalletPayment($vendorUser, $bill, '1000.00');
+
+        $this->actingAs($vendorUser)->post(route('vendor.payment.store'), [
+            'bill_id' => $bill->id, 'amount' => '500.01', 'paid_at' => today()->toDateString(), 'payment_method' => 'Cash', 'confirmed' => 1,
+        ])->assertSessionHasErrors(['amount' => 'You can pay up to PHP 500.00 right now. Your remaining balance is PHP 1,500.00, and PHP 1,000.00 of it is already waiting for Market Administration to confirm.']);
+
+        $this->submitCashPayment($vendorUser, $bill, '500.00');
+        $this->assertSame(2, Payment::where('vendor_id', $vendor->id)->count());
+        $this->assertBalance($bill, '1500.00', 'Unpaid');
     }
 
     private function submitEWalletPayment(User $vendorUser, Bill $bill, string $amount): Payment

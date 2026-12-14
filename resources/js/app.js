@@ -1,4 +1,86 @@
 //
+const receiptDownloadPath = /^\/(vendor-payments\/\d+\/receipt|payment-receipts\/\d+)\/download$/;
+const maxReceiptBytes = 5 * 1024 * 1024;
+
+/**
+ * Draw the StallTrack SVG receipt onto a canvas and return it as a PNG blob.
+ */
+const renderReceiptPng = async (svgText, scale) => {
+    const svgUrl = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
+
+    try {
+        const image = new Image();
+        await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = reject;
+            image.src = svgUrl;
+        });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(image.naturalWidth * scale);
+        canvas.height = Math.round(image.naturalHeight * scale);
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+        return await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    } finally {
+        URL.revokeObjectURL(svgUrl);
+    }
+};
+
+/**
+ * Receipt downloads are saved as PNG images under 5 MB, so a vendor can upload them as proof.
+ * If the conversion fails, the browser falls back to the original download.
+ */
+document.addEventListener('click', async (event) => {
+    const link = event.target.closest('a[href]');
+
+    if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+    }
+
+    const url = new URL(link.href, window.location.href);
+
+    if (url.origin !== window.location.origin || !receiptDownloadPath.test(url.pathname)) {
+        return;
+    }
+
+    event.preventDefault();
+
+    try {
+        const response = await fetch(url, { credentials: 'same-origin' });
+
+        if (!response.ok) {
+            throw new Error('Receipt could not be downloaded.');
+        }
+
+        const svgText = await response.text();
+        const svgFilename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'stalltrack-receipt.svg';
+        let png = await renderReceiptPng(svgText, 2);
+
+        if (png && png.size > maxReceiptBytes) {
+            png = await renderReceiptPng(svgText, 1);
+        }
+
+        if (!png || png.size > maxReceiptBytes) {
+            throw new Error('Receipt image could not be created.');
+        }
+
+        const pngUrl = URL.createObjectURL(png);
+        const downloadLink = document.createElement('a');
+        downloadLink.href = pngUrl;
+        downloadLink.download = svgFilename.replace(/\.svg$/i, '.png');
+        document.body.append(downloadLink);
+        downloadLink.click();
+        downloadLink.remove();
+        window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+    } catch {
+        window.location.href = link.href;
+    }
+});
+
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-channel-toggle]').forEach((toggle) => {
         toggle.addEventListener('change', () => {
