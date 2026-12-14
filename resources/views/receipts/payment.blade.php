@@ -13,7 +13,7 @@
     <nav class="receipt-toolbar" aria-label="Receipt actions">
         <a class="receipt-back" href="{{ $backUrl }}">← Back</a>
         <div class="receipt-actions">
-            <a class="receipt-button primary" href="{{ $downloadUrl }}">Download receipt (PDF)</a>
+            <a class="receipt-button primary" href="{{ $downloadUrl }}">Download receipt image</a>
         </div>
     </nav>
 

@@ -4,7 +4,7 @@
         <nav class="receipt-toolbar" aria-label="Receipt actions">
             <a class="receipt-back" href="{{ route('vendor.payments') }}">← Back to payments</a>
             <div class="receipt-actions">
-                <a class="receipt-button primary" href="{{ route('vendor.payment.receipt.download', $payment) }}">Download receipt (PDF)</a>
+                <a class="receipt-button primary" href="{{ route('vendor.payment.receipt.download', $payment) }}">Download receipt image</a>
             </div>
         </nav>
         @include('receipts.partials.card', ['payment' => $payment])

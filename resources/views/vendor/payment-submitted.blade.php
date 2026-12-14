@@ -25,7 +25,7 @@
                 @endif
             </dl>
             <div class="mt-6 flex flex-wrap justify-center gap-3">
-                @if ($payment->hasOfficialReceipt() || $payment->hasSubmissionReceipt())<a class="rounded-md bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white no-underline" href="{{ route('vendor.payment.receipt.download', $payment) }}">Download receipt (PDF)</a>@endif
+                @if ($payment->hasOfficialReceipt() || $payment->hasSubmissionReceipt())<a class="rounded-md bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white no-underline" href="{{ route('vendor.payment.receipt.download', $payment) }}">Download receipt image</a>@endif
                 <a class="rounded-md border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 no-underline" href="{{ route('vendor.payments') }}">View payment history</a>
                 <a class="rounded-md border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 no-underline" href="{{ route('vendor.dashboard') }}">Back to dashboard</a>
             </div>

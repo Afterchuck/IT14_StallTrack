@@ -10,7 +10,7 @@
                 <h2>Bill your rented stalls</h2>
                 <p>See vendors, stalls, contract rates, and billing periods. Review before sending a bill and notifying the vendor.</p>
             </div>
-            <a class="app-btn-primary" href="{{ route('rental-billing', ['vendor_id' => request('vendor_id')]) }}">Rental billing Â· Review &amp; send</a>
+            <a class="app-btn-primary" href="{{ route('rental-billing', ['vendor_id' => request('vendor_id')]) }}">Rental billing · Review &amp; send</a>
         </div>
     </section>
 
@@ -55,12 +55,12 @@
 
     <section class="vendor-summary-grid">
         <article>
-            <small>Confirmed collections Â· all dates, matching search/vendor/method</small>
-            <strong>â‚±{{ number_format((float) $paidTotal, 2) }}</strong>
+            <small>Confirmed collections · all dates, matching search/vendor/method</small>
+            <strong>₱{{ number_format((float) $paidTotal, 2) }}</strong>
         </article>
         <article>
-            <small>Outstanding Â· matching bill filters</small>
-            <strong>â‚±{{ number_format((float) $balanceTotal, 2) }}</strong>
+            <small>Outstanding · matching bill filters</small>
+            <strong>₱{{ number_format((float) $balanceTotal, 2) }}</strong>
         </article>
     </section>
 
@@ -117,7 +117,7 @@
                 <select name="vendor_id" id="bill-vendor" required>
                     <option value="">Select vendor</option>
                     @foreach ($vendors as $vendor)
-                        <option value="{{ $vendor->id }}" data-rate="{{ $vendor->monthly_rent }}" @selected(old('vendor_id', request('vendor_id')) == $vendor->id)>{{ $vendor->name }} â€” {{ $vendor->stall_number ?: 'Unassigned' }} ({{ $vendor->billing_cycle }})</option>
+                        <option value="{{ $vendor->id }}" data-rate="{{ $vendor->monthly_rent }}" @selected(old('vendor_id', request('vendor_id')) == $vendor->id)>{{ $vendor->name }} — {{ $vendor->stall_number ?: 'Unassigned' }} ({{ $vendor->billing_cycle }})</option>
                     @endforeach
                 </select>
             </label>
@@ -134,15 +134,15 @@
             <label class="field">
                 Rental / stall (select for contract exceptions)
                 <select name="rental_id">
-                    <option value="">Legacy bill â€” no linked rental</option>
+                    <option value="">Legacy bill — no linked rental</option>
                     @foreach ($rentals as $rental)
-                        <option value="{{ $rental->id }}" @selected(old('rental_id', request('rental_id')) == $rental->id)>{{ $rental->vendor->name }} Â· {{ $rental->stall->stall_number }} Â· {{ $rental->contract_number }}</option>
+                        <option value="{{ $rental->id }}" @selected(old('rental_id', request('rental_id')) == $rental->id)>{{ $rental->vendor->name }} · {{ $rental->stall->stall_number }} · {{ $rental->contract_number }}</option>
                     @endforeach
                 </select>
             </label>
             <div class="form-grid">
                 <label class="field">
-                    Amount due (â‚±)
+                    Amount due (₱)
                     <input id="bill-amount" type="number" name="amount" min="0.01" max="99999999.99" step="0.01" value="{{ old('amount') }}" required>
                 </label>
                 <label class="field">
@@ -158,7 +158,7 @@
         <div class="panel-title">
             <div>
                 <h2>Payment receipts</h2>
-                <p>{{ $receipts->total() }} matching receipts in the chartâ€™s payment-date range. Receipt status and assignment filters below do not change the confirmed-collections chart. For unassigned receipts, open the matching bill and choose â€œApply existing receiptâ€.</p>
+                <p>{{ $receipts->total() }} matching receipts in the chart’s payment-date range. Receipt status and assignment filters below do not change the confirmed-collections chart. For unassigned receipts, open the matching bill and choose “Apply existing receipt”.</p>
             </div>
         </div>
 
@@ -207,16 +207,16 @@
                                 @if ($payment->status === 'Paid')
                                     <small>
                                         <a href="{{ route('payments.receipt.show', $payment) }}">View receipt</a>
-                                        Â·
-                                        <a href="{{ route('payments.receipt.download', $payment) }}">Download</a>
+                                        ·
+                                        <a href="{{ route('payments.receipt.download', $payment) }}">Download image</a>
                                     </small>
                                 @endif
                             </td>
-                            <td>â‚±{{ number_format((float) $payment->amount, 2) }}</td>
+                            <td>₱{{ number_format((float) $payment->amount, 2) }}</td>
                             <td>{{ $payment->paid_at->format('M d, Y') }}</td>
                             <td>{{ $payment->payment_method ?: 'Unspecified' }}</td>
                             <td>
-                                {{ $payment->reference_number ?: 'â€”' }}
+                                {{ $payment->reference_number ?: '—' }}
                                 @if ($payment->proof_path)
                                     <small><a href="{{ route('payments.proof', $payment) }}" target="_blank" rel="noopener">View proof</a></small>
                                 @endif
@@ -224,7 +224,7 @@
                             <td>{{ $payment->status === 'Paid' ? 'Confirmed' : ($payment->status === 'Recorded' ? 'Pending review' : $payment->status) }}</td>
                             <td>
                                 @if ($payment->bill)
-                                    <a href="{{ route('bills.show', $payment->bill) }}">#{{ $payment->bill_id }} Â· {{ $payment->bill->stall_number }}</a>
+                                    <a href="{{ route('bills.show', $payment->bill) }}">#{{ $payment->bill_id }} · {{ $payment->bill->stall_number }}</a>
                                 @elseif ($payment->submissionBill)
                                     <a href="{{ route('bills.show', $payment->submissionBill) }}">Review bill #{{ $payment->submission_bill_id }}</a>
                                 @else

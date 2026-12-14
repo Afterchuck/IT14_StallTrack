@@ -124,7 +124,7 @@
                                 @endunless
                                 @if ($payment->hasOfficialReceipt())
                                     <div class="rounded-md bg-emerald-50 p-3"><dt class="text-xs font-semibold uppercase tracking-wide text-emerald-800">Official receipt</dt><dd class="mt-1 break-all font-semibold text-slate-900">{{ $payment->receipt_number }}
-                                        <span class="mt-2 flex gap-3 text-sm"><a class="font-semibold text-emerald-700" href="{{ route('payments.receipt.show', $payment) }}">View receipt</a><a class="font-semibold text-slate-600" href="{{ route('payments.receipt.download', $payment) }}">Download PDF</a></span>
+                                        <span class="mt-2 flex gap-3 text-sm"><a class="font-semibold text-emerald-700" href="{{ route('payments.receipt.show', $payment) }}">View receipt</a><a class="font-semibold text-slate-600" href="{{ route('payments.receipt.download', $payment) }}">Download image</a></span>
                                     </dd></div>
                                 @endif
                             </dl>

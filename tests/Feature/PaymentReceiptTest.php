@@ -29,7 +29,7 @@ class PaymentReceiptTest extends TestCase
         $payment = Payment::where('vendor_id', $vendor->id)->sole();
 
         $this->get(route('vendor.payment.receipt', $payment))->assertNotFound();
-        $this->get(route('vendor.payment.receipt.download', $payment))->assertOk()->assertDownload('payment-submission-'.$payment->id.'.pdf');
+        $this->get(route('vendor.payment.receipt.download', $payment))->assertOk()->assertDownload('payment-submission-'.$payment->id.'.svg');
         $this->actingAs($collector)->get(route('payments.receipt.show', $payment))->assertNotFound();
 
         $this->actingAs($collector)->post(route('collector.collection.confirm', $vendor), ['payment_method' => 'Cash'])->assertSessionHasNoErrors();
@@ -59,7 +59,7 @@ class PaymentReceiptTest extends TestCase
             ->assertSee($payment->confirmed_at->format('M d, Y g:i A'))
             ->assertSee('Field Collector')
             ->assertDontSee('Transaction reference number')
-            ->assertSee('Download receipt (PDF)');
+            ->assertSee('Download receipt image');
         $this->get(route('vendor.payments'))->assertOk()->assertSee('id="payment-receipt-popup"', false);
 
         $this->post(route('vendor.payment.receipt.acknowledge', $payment))->assertRedirect();
@@ -74,15 +74,15 @@ class PaymentReceiptTest extends TestCase
             ->assertOk()
             ->assertSee($payment->stalltrack_reference)
             ->assertDontSee('Print receipt')
-            ->assertSee('Download receipt (PDF)');
+            ->assertSee('Download receipt image');
         $this->get(route('vendor.payment.receipt.download', $payment))
             ->assertOk()
-            ->assertHeader('Content-Type', 'application/pdf')
-            ->assertDownload('receipt-'.$payment->stalltrack_reference.'.pdf');
+            ->assertHeader('Content-Type', 'image/svg+xml; charset=UTF-8')
+            ->assertDownload('receipt-'.$payment->id.'.svg');
 
         foreach ([$collector, $admin] as $staff) {
             $this->actingAs($staff)->get(route('payments.receipt.show', $payment))->assertOk()->assertSee($payment->stalltrack_reference)->assertSee('PAID / CONFIRMED');
-            $this->get(route('payments.receipt.download', $payment))->assertOk()->assertDownload('receipt-'.$payment->stalltrack_reference.'.pdf');
+            $this->get(route('payments.receipt.download', $payment))->assertOk()->assertDownload('receipt-'.$payment->id.'.svg');
         }
         $this->assertSame(1, Payment::where('vendor_id', $vendor->id)->count());
         $this->actingAs($collector)->get(route('collector.vendor', $vendor))->assertOk()->assertSee(route('payments.receipt.show', $payment), false);
@@ -104,7 +104,7 @@ class PaymentReceiptTest extends TestCase
 
         $rejected = $submit('EW-REJECT-1');
         $this->actingAs($vendorUser)->get(route('vendor.dashboard'))->assertOk()->assertSee('Payment Submission Receipt')->assertDontSee('Official Payment Receipt');
-        $this->get(route('vendor.payment.receipt.download', $rejected))->assertOk()->assertDownload('payment-submission-'.$rejected->id.'.pdf');
+        $this->get(route('vendor.payment.receipt.download', $rejected))->assertOk()->assertDownload('payment-submission-'.$rejected->id.'.svg');
         $this->actingAs($admin)->patch(route('payments.verifications.reject', $rejected), ['rejection_reason' => 'No matching transfer.']);
         $this->actingAs($vendorUser)->get(route('vendor.dashboard'))->assertOk()->assertDontSee('id="payment-receipt-popup"', false);
         $this->get(route('vendor.payment.receipt.download', $rejected))->assertNotFound();
@@ -124,7 +124,7 @@ class PaymentReceiptTest extends TestCase
             ->assertSee($approved->stalltrack_reference)
             ->assertSee('EW-APPROVE-1')
             ->assertSee('PAID / VERIFIED');
-        $this->get(route('vendor.payment.receipt.download', $approved))->assertOk()->assertDownload('receipt-'.$approved->stalltrack_reference.'.pdf');
+        $this->get(route('vendor.payment.receipt.download', $approved))->assertOk()->assertDownload('receipt-'.$approved->id.'.svg');
         $this->get(route('vendor.payment.receipt', $approved))->assertOk();
         $this->get(route('vendor.dashboard'))->assertOk()->assertDontSee('id="payment-receipt-popup"', false);
         $this->assertSame('300.00', $bill->fresh()->paid_amount);
@@ -147,11 +147,11 @@ class PaymentReceiptTest extends TestCase
             ->assertSee('C-12')
             ->assertSee('It is not an official receipt')
             ->assertDontSee('Official Payment Receipt')
-            ->assertSee('Download receipt (PDF)')
+            ->assertSee('Download receipt image')
             ->assertSee(route('vendor.payment.receipt.download', Payment::where('vendor_id', $vendor->id)->sole()), false);
         $cashPayment = Payment::where('vendor_id', $vendor->id)->sole();
         $this->get(route('vendor.dashboard'))->assertOk()->assertDontSee('id="payment-receipt-popup"', false);
-        $this->get(route('vendor.payment.receipt.download', $cashPayment))->assertOk()->assertDownload('payment-submission-'.$cashPayment->id.'.pdf');
+        $this->get(route('vendor.payment.receipt.download', $cashPayment))->assertOk()->assertDownload('payment-submission-'.$cashPayment->id.'.svg');
         $this->get(route('vendor.payment.receipt', $cashPayment))->assertNotFound();
 
         $this->followingRedirects()->post(route('vendor.payment.store'), [

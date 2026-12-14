@@ -24,14 +24,14 @@
             <nav class="receipt-toolbar" aria-label="Receipt actions">
                 <div class="receipt-actions">
                     @if ($isOfficialPopup)
-                        <a class="receipt-button primary" href="{{ route('vendor.payment.receipt.download', $popupPayment) }}">Download receipt (PDF)</a>
+                        <a class="receipt-button primary" href="{{ route('vendor.payment.receipt.download', $popupPayment) }}">Download receipt image</a>
                         <a class="receipt-button" href="{{ route('vendor.payment.receipt', $popupPayment) }}">View receipt</a>
                         <form method="POST" action="{{ route('vendor.payment.receipt.acknowledge', $popupPayment) }}" style="margin: 0;">
                             @csrf
                             <button class="receipt-button" type="submit">Close</button>
                         </form>
                     @else
-                        <a class="receipt-button primary" href="{{ route('vendor.payment.receipt.download', $popupPayment) }}">Download receipt (PDF)</a>
+                        <a class="receipt-button primary" href="{{ route('vendor.payment.receipt.download', $popupPayment) }}">Download receipt image</a>
                         <button class="receipt-button" type="button" data-close-receipt-popup>Close</button>
                     @endif
                 </div>

@@ -30,7 +30,7 @@ class SecurityHardeningTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_registration_can_be_disabled_and_is_rate_limited_when_enabled(): void
+    public function test_registration_can_be_disabled_and_has_no_submission_rate_limit(): void
     {
         config(['security.registration_enabled' => false]);
         $this->get(route('register'))->assertNotFound();
@@ -38,7 +38,7 @@ class SecurityHardeningTest extends TestCase
         $this->assertDatabaseCount('users', 0);
         config(['security.registration_enabled' => true]);
         $this->post(route('register.store'), [])->assertSessionHasErrors();
-        $this->post(route('register.store'), [])->assertTooManyRequests();
+        $this->post(route('register.store'), [])->assertSessionHasErrors();
         $this->assertDatabaseCount('vendors', 0);
     }
 

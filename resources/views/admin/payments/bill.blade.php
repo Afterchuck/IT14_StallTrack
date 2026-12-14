@@ -77,7 +77,7 @@
             <thead><tr><th>Receipt / date</th><th>Amount received</th><th>Method / staff</th><th>Status / notes</th><th>Correction</th></tr></thead>
             <tbody>@forelse ($bill->payments->sortByDesc('id') as $payment)
                 <tr>
-                    <td>{{ $payment->receipt_number }}<small>{{ $payment->paid_at->format('M d, Y') }}</small>@if ($payment->status === 'Paid')<small><a href="{{ route('payments.receipt.show', $payment) }}">View receipt</a> · <a href="{{ route('payments.receipt.download', $payment) }}">Download</a></small>@endif</td>
+                    <td>{{ $payment->receipt_number }}<small>{{ $payment->paid_at->format('M d, Y') }}</small>@if ($payment->status === 'Paid')<small><a href="{{ route('payments.receipt.show', $payment) }}">View receipt</a> · <a href="{{ route('payments.receipt.download', $payment) }}">Download image</a></small>@endif</td>
                     <td>₱{{ number_format((float) $payment->amount, 2) }}</td>
                     <td>{{ $payment->payment_method ?: 'Not recorded' }}<small>{{ $payment->recorder?->name ?: 'Legacy record' }}</small></td>
                     <td>{{ $payment->status }}<small>{{ $payment->notes }}</small></td>

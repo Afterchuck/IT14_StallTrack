@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Payment;
 use App\Models\Vendor;
-use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -27,17 +26,17 @@ class PaymentReceiptController extends Controller
     }
 
     /**
-     * PDF receipt for market staff.
+     * Download an SVG image of the official receipt for market staff.
      */
     public function download(Payment $payment): Response
     {
         $this->ensureReceiptIsIssued($payment);
 
-        return $this->receiptPdf($payment);
+        return $this->receiptImage($payment);
     }
 
     /**
-     * PDF receipt for the vendor who made the payment: the official receipt once confirmed,
+     * Image receipt for the vendor who made the payment: the official receipt once confirmed,
      * or a clearly marked submission receipt while the payment is still pending.
      */
     public function downloadForVendor(Request $request, Payment $payment): Response
@@ -45,7 +44,7 @@ class PaymentReceiptController extends Controller
         $this->ensureVendorOwnsPayment($request, $payment);
         abort_unless($payment->hasOfficialReceipt() || $payment->hasSubmissionReceipt(), 404);
 
-        return $this->receiptPdf($payment);
+        return $this->receiptImage($payment);
     }
 
     /**
@@ -63,12 +62,21 @@ class PaymentReceiptController extends Controller
         return redirect()->back();
     }
 
-    private function receiptPdf(Payment $payment): Response
+    private function receiptImage(Payment $payment): Response
     {
-        return Pdf::loadView('receipts.pdf', ['payment' => $this->loadReceiptDetails($payment)])
-            ->setOption('isFontSubsettingEnabled', true)
-            ->setPaper('a4')
-            ->download($payment->hasOfficialReceipt() ? 'receipt-'.$payment->stalltrack_reference.'.pdf' : 'payment-submission-'.$payment->id.'.pdf');
+        $filename = $payment->hasOfficialReceipt()
+            ? 'receipt-'.$payment->id.'.svg'
+            : 'payment-submission-'.$payment->id.'.svg';
+
+        return response()->make(
+            view('receipts.image', ['payment' => $this->loadReceiptDetails($payment)])->render(),
+            Response::HTTP_OK,
+            [
+                'Content-Type' => 'image/svg+xml; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+                'X-Content-Type-Options' => 'nosniff',
+            ],
+        );
     }
 
     private function ensureVendorOwnsPayment(Request $request, Payment $payment): void
