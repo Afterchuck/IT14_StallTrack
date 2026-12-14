@@ -1,9 +1,6 @@
 <x-layouts.vendor title="Submit Stall Rent Payment" active="payments">
     @php($selectedBill = $bills->firstWhere('id', old('bill_id')) ?? $bills->first())
     @php($defaultPaymentMethod = old('payment_method', $paymentChannels->first()?->provider ?? 'Cash'))
-    @if ($bills->isEmpty() && $defaultPaymentMethod === 'Cash' && $paymentChannels->isNotEmpty())
-        @php($defaultPaymentMethod = $paymentChannels->first()->provider)
-    @endif
 
     <div class="mx-auto max-w-[1120px] px-4 py-6 sm:px-5 sm:py-8 md:px-8 md:py-10">
         <p class="m-0 text-xs text-slate-500"><a class="text-emerald-700" href="{{ route('vendor.payments') }}">Payments</a> &rsaquo; Submit payment</p>
@@ -28,103 +25,10 @@
         @endif
 
         @if ($bills->isEmpty())
-            <section class="w-full max-w-6xl rounded-lg border border-slate-200 bg-white p-6 md:p-8">
-                <div class="mb-5 flex justify-start">
-                    <a class="inline-flex rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white no-underline" href="{{ route('vendor.payments') }}">Back to payments</a>
-                </div>
-                <h2 class="m-0 text-lg font-bold text-slate-900">Choose a payment method</h2>
-                <p class="mb-0 mt-2 text-sm text-slate-600">Market Administration has not issued a bill for your account yet. You can submit an e-wallet payment with your transaction details and receipt for admin verification.</p>
-
-                <div class="mt-5 grid gap-2 sm:grid-cols-3">
-                    <div class="rounded-md border border-slate-200 p-3 text-sm text-slate-500">
-                        <strong class="block text-slate-700">Cash payment</strong>
-                        Cash submission will be available after a bill is issued.
-                    </div>
-                    @foreach ($paymentChannels as $paymentChannel)
-                        <label class="flex cursor-pointer items-center gap-3 rounded-md border border-slate-200 p-3 text-sm font-semibold text-slate-700 has-[:checked]:border-emerald-700 has-[:checked]:bg-emerald-50">
-                            <input type="radio" name="payment-method-preview" value="{{ $paymentChannel->provider }}" data-payment-method-preview @checked($defaultPaymentMethod === $paymentChannel->provider)>
-                            E-Wallet payment
-                        </label>
-                    @endforeach
-                    @include('vendor.partials.payment-proof-modal')
-                </div>
-
-                <div class="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                    @foreach ($paymentChannels as $paymentChannel)
-                        <div data-payment-method-preview-panel="{{ $paymentChannel->provider }}" @if ($defaultPaymentMethod !== $paymentChannel->provider) hidden @endif>
-                            <h3 class="m-0 text-sm font-bold text-slate-900">{{ $paymentChannel->provider }} payment</h3>
-                            <p class="mb-0 mt-2 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800" role="status">E-Wallet selected. Scan the QR code and pay, then add your receipt, account details and reference number using Payment Proof.</p>
-                            <div class="mt-4 grid gap-4 sm:grid-cols-[140px_1fr_auto]">
-                                <img class="aspect-square w-36 rounded-md bg-white object-contain p-2" src="{{ $paymentChannel->qrUrl() }}" alt="E-Wallet payment QR code">
-                                <div class="self-center">
-                                    <strong class="block text-sm text-slate-900">{{ $paymentChannel->account_name ?: 'Market Administration' }}</strong>
-                                    @if ($paymentChannel->receiving_number)
-                                        <p class="mt-1 text-sm text-slate-700">{{ $paymentChannel->receiving_number }}</p>
-                                    @endif
-                                    @if ($paymentChannel->instructions)
-                                        <p class="mt-3 whitespace-pre-wrap text-xs leading-5 text-slate-600">{{ $paymentChannel->instructions }}</p>
-                                    @endif
-                                </div>
-                            </div>
-                        </div>
-                    @endforeach
-                </div>
-
-                @if ($paymentChannels->isEmpty())
-                    <p class="mb-0 mt-4 rounded-md bg-amber-50 p-3 text-xs leading-5 text-amber-800">No e-wallet QR code or bill is available yet. Contact Market Administration to arrange payment.</p>
-                @endif
-
-                <form id="e-wallet-proof-form" method="POST" action="{{ route('vendor.payment.store') }}" enctype="multipart/form-data" class="mt-6 rounded-lg border border-emerald-200 bg-emerald-50 p-5" @if ($paymentChannels->isEmpty()) hidden @endif>
-                    @csrf
-                    <input id="e-wallet-proof-method" type="hidden" name="payment_method" value="{{ $defaultPaymentMethod }}">
-                    <div class="flex flex-wrap items-start justify-between gap-4">
-                        <div>
-                            <h3 class="m-0 text-base font-bold text-slate-900" data-wallet-form-title>Submit {{ $defaultPaymentMethod }} payment</h3>
-                            <p class="mb-0 mt-1 text-sm text-slate-600">After paying, add your receipt, account details and reference number using Payment Proof. Market Administration will verify them before marking the payment as paid.</p>
-                        </div>
-                        <span class="rounded-full bg-white px-3 py-1 text-xs font-semibold text-emerald-800">Not linked to a bill</span>
-                    </div>
-                    <div class="mt-5 grid gap-4 md:grid-cols-2">
-                        <label class="block text-xs font-semibold text-slate-700" for="e-wallet-amount">Amount to pay<input id="e-wallet-amount" name="amount" type="number" min="0.01" max="99999999.99" step="0.01" value="{{ old('amount') }}" class="mt-2 h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm" required></label>
-                        <label class="block text-xs font-semibold text-slate-700" for="e-wallet-paid-at">Transaction date<input id="e-wallet-paid-at" name="paid_at" type="date" max="{{ today()->toDateString() }}" value="{{ old('paid_at', today()->toDateString()) }}" class="mt-2 h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm" required></label>
-                    </div>
-                    <label class="mt-4 flex items-start gap-2 text-sm text-slate-700"><input class="mt-1" type="checkbox" name="confirmed" value="1" @checked(old('confirmed')) required><span>I confirm that the payment amount is correct.</span></label>
-                    <button class="mt-5 rounded-md bg-emerald-800 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-60" type="submit" data-submit-button>Submit for admin verification</button>
-                    <p class="mt-3 hidden text-center text-sm font-semibold text-emerald-700" data-submit-loading>Submitting payment…</p>
-                </form>
-
+            <section class="w-full max-w-6xl rounded-lg border border-emerald-200 bg-emerald-50 p-6 md:p-8" role="status">
+                <h2 class="m-0 text-lg font-bold text-emerald-900">All bills paid</h2>
+                <p class="mb-0 mt-2 text-sm text-emerald-800">All your bills have been paid. There are no outstanding bills to submit a payment for.</p>
             </section>
-            <script>
-                const paymentMethodPreviews = document.querySelectorAll('[data-payment-method-preview]');
-                const paymentMethodPreviewPanels = document.querySelectorAll('[data-payment-method-preview-panel]');
-                const eWalletProofForm = document.getElementById('e-wallet-proof-form');
-                const eWalletProofMethod = document.getElementById('e-wallet-proof-method');
-                let previousPaymentMethod = document.querySelector('[data-payment-method-preview]:checked')?.value;
-
-                paymentMethodPreviews.forEach((method) => method.addEventListener('change', () => {
-                    if (method.value !== previousPaymentMethod) {
-                        eWalletProofForm.querySelector('[name="confirmed"]').checked = false;
-                    }
-
-                    previousPaymentMethod = method.value;
-                    paymentMethodPreviewPanels.forEach((panel) => {
-                        panel.hidden = panel.dataset.paymentMethodPreviewPanel !== method.value;
-                    });
-                    eWalletProofMethod.value = method.value;
-                    eWalletProofForm.querySelector('[data-wallet-form-title]').textContent = `Submit ${method.value} payment`;
-                    eWalletProofForm.hidden = false;
-                }));
-                eWalletProofForm.addEventListener('submit', (event) => {
-                    if (! eWalletProofForm.reportValidity()) {
-                        event.preventDefault();
-
-                        return;
-                    }
-
-                    eWalletProofForm.querySelector('[data-submit-button]').disabled = true;
-                    eWalletProofForm.querySelector('[data-submit-loading]').classList.remove('hidden');
-                });
-            </script>
         @else
             <div class="grid gap-5 xl:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)]">
                 <section class="grid content-start gap-5">

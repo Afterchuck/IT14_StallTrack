@@ -14,6 +14,12 @@
     @if (session('success'))
         <div class="success-alert">{{ session('success') }}</div>
     @endif
+    @if (session('error'))
+        <div class="form-alert" role="alert">{{ session('error') }}</div>
+    @endif
+    @if (session('import_errors'))
+        <div class="form-alert" role="alert"><ul>@foreach (session('import_errors') as $importError)<li>Row {{ $importError['row'] }}: {{ $importError['reason'] }}</li>@endforeach</ul></div>
+    @endif
     @if ($errors->any())
         <div class="form-alert" role="alert">{{ $errors->first() }}</div>
     @endif

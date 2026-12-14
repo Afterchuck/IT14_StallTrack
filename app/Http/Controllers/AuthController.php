@@ -344,6 +344,12 @@ class AuthController extends Controller
 
         $targetPayment = $this->paymentAwaitingProof($vendor->id)->first();
         $isNewSubmission = $targetPayment === null;
+        if ($isNewSubmission && ! Bill::where('vendor_id', $vendor->id)->outstanding()->exists()) {
+            throw ValidationException::withMessages([
+                'amount' => 'All your bills have been paid. There are no outstanding bills to submit a payment for.',
+            ]);
+        }
+
         $validated = $request->validate([
             'amount' => [Rule::requiredIf($isNewSubmission), 'nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'account_name' => ['required', 'string', 'max:120'],
@@ -386,7 +392,12 @@ class AuthController extends Controller
                 }
 
                 $bill = Bill::where('vendor_id', $vendor->id)->outstanding()->orderBy('due_date')->orderBy('id')->lockForUpdate()->first();
-                if ($bill && Bill::cents((string) $validated['amount']) > Bill::cents($bill->balance)) {
+                if (! $bill) {
+                    throw ValidationException::withMessages([
+                        'amount' => 'All your bills have been paid. There are no outstanding bills to submit a payment for.',
+                    ]);
+                }
+                if (Bill::cents((string) $validated['amount']) > Bill::cents($bill->balance)) {
                     throw ValidationException::withMessages(['amount' => 'The amount cannot be more than your bill balance of PHP '.number_format((float) $bill->balance, 2).'.']);
                 }
 
@@ -519,7 +530,7 @@ class AuthController extends Controller
         $eWalletProviders = $paymentChannels->pluck('provider')->all();
 
         $validated = $request->validate([
-            'bill_id' => [Rule::requiredIf(fn (): bool => $request->input('payment_method') === 'Cash'), 'nullable', 'integer'],
+            'bill_id' => ['required', 'integer'],
             'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'payment_method' => ['required', 'string', Rule::in(['Cash', ...$eWalletProviders])],
@@ -529,10 +540,6 @@ class AuthController extends Controller
 
         $vendor = $this->currentVendor();
         abort_unless($vendor, 403);
-
-        if (! ($validated['bill_id'] ?? null) && $vendor->bills()->outstanding()->exists()) {
-            throw ValidationException::withMessages(['bill_id' => 'Choose the bill you are paying.']);
-        }
 
         $proofPath = null;
         try {
@@ -866,7 +873,7 @@ class AuthController extends Controller
             $query->where('status', $request->input('contract_status'));
         }
 
-        $vendors = $query->paginate(4)->withQueryString();
+        $vendors = $query->paginate(10)->withQueryString();
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -1003,15 +1010,19 @@ class AuthController extends Controller
         }
 
         $rows = [];
+        $importErrors = [];
+        $lineNumber = 1;
         while (($values = fgetcsv($handle)) !== false) {
+            $lineNumber++;
             if (count(array_filter($values, fn ($value): bool => trim((string) $value) !== '')) === 0) {
                 continue;
             }
             if (count($values) > count($headers)) {
-                fclose($handle);
-                throw ValidationException::withMessages(['stall_file' => 'A CSV row contains more columns than the header.']);
+                $importErrors[] = ['row' => $lineNumber, 'reason' => 'more columns than the header'];
+
+                continue;
             }
-            $rows[] = array_combine($fieldNames, array_pad(array_slice($values, 0, count($fieldNames)), count($fieldNames), ''));
+            $rows[] = ['line' => $lineNumber, 'data' => array_combine($fieldNames, array_pad(array_slice($values, 0, count($fieldNames)), count($fieldNames), ''))];
         }
         fclose($handle);
 
@@ -1019,7 +1030,9 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['stall_file' => 'The CSV has no stall rows to import.']);
         }
 
-        foreach ($rows as $index => $row) {
+        $validRows = [];
+        foreach ($rows as $entry) {
+            $row = $entry['data'];
             $row = array_map(fn ($value) => trim((string) $value) === '' ? null : trim((string) $value), $row);
             $validator = Validator::make($row, [
                 'market_section' => ['required', 'string', 'max:100'],
@@ -1032,20 +1045,31 @@ class AuthController extends Controller
             ]);
 
             if ($validator->fails()) {
-                throw ValidationException::withMessages(['stall_file' => 'Row '.($index + 2).': '.$validator->errors()->first()]);
+                $importErrors[] = ['row' => $entry['line'], 'reason' => $validator->errors()->first()];
+
+                continue;
             }
             $row['stall_number'] = null;
-            $rows[$index] = $this->calculateStallRate($row);
+            $validRows[] = $this->calculateStallRate($row);
         }
 
-        DB::transaction(function () use ($rows): void {
-            foreach ($rows as $row) {
+        if ($validRows === []) {
+            return redirect()->route('stalls')->with('error', 'No rows could be imported.');
+        }
+
+        DB::transaction(function () use ($validRows): void {
+            foreach ($validRows as $row) {
                 $stall = $this->createStallWithUniqueNumber($row);
                 $this->recordActivity('created', $stall, "Imported stall {$stall->stall_number}.");
             }
         });
 
-        return redirect()->route('stalls')->with('success', count($rows).' stalls imported successfully.');
+        $message = count($validRows).' stalls imported successfully.';
+        if ($importErrors !== []) {
+            $message .= ' '.count($importErrors).' row(s) skipped.';
+        }
+
+        return redirect()->route('stalls')->with('success', $message)->with('import_errors', $importErrors);
     }
 
     /**
@@ -1453,15 +1477,19 @@ class AuthController extends Controller
         }
 
         $rows = [];
+        $importErrors = [];
+        $lineNumber = 1;
         while (($values = fgetcsv($handle)) !== false) {
+            $lineNumber++;
             if (count(array_filter($values, fn ($value): bool => trim((string) $value) !== '')) === 0) {
                 continue;
             }
             if (count($values) > count($headers)) {
-                fclose($handle);
-                throw ValidationException::withMessages(['vendor_file' => 'A CSV row contains more columns than the header.']);
+                $importErrors[] = ['row' => $lineNumber, 'reason' => 'more columns than the header'];
+
+                continue;
             }
-            $rows[] = array_combine($headers, array_pad(array_slice($values, 0, count($headers)), count($headers), ''));
+            $rows[] = ['line' => $lineNumber, 'data' => array_combine($headers, array_pad(array_slice($values, 0, count($headers)), count($headers), ''))];
         }
         fclose($handle);
 
@@ -1470,7 +1498,9 @@ class AuthController extends Controller
         }
 
         $emails = [];
-        foreach ($rows as $index => $row) {
+        $validRows = [];
+        foreach ($rows as $entry) {
+            $row = $entry['data'];
             $row = array_map(fn ($value) => trim((string) $value) === '' ? null : trim((string) $value), $row);
             $row['email'] = strtolower((string) $row['email']);
             $validator = Validator::make($row, [
@@ -1481,19 +1511,31 @@ class AuthController extends Controller
             ]);
 
             if ($validator->fails()) {
-                throw ValidationException::withMessages(['vendor_file' => 'Row '.($index + 2).': '.$validator->errors()->first()]);
+                $importErrors[] = ['row' => $entry['line'], 'reason' => $validator->errors()->first()];
+
+                continue;
             }
-            if (in_array($row['email'], $emails, true)
-                || User::query()->whereRaw('LOWER(email) = ?', [$row['email']])->exists()
+            if (in_array($row['email'], $emails, true)) {
+                $importErrors[] = ['row' => $entry['line'], 'reason' => 'duplicate email in this file'];
+
+                continue;
+            }
+            if (User::query()->whereRaw('LOWER(email) = ?', [$row['email']])->exists()
                 || Vendor::query()->whereRaw('LOWER(email) = ?', [$row['email']])->exists()) {
-                throw ValidationException::withMessages(['vendor_file' => 'Row '.($index + 2).': this email is already assigned to an account or vendor.']);
+                $importErrors[] = ['row' => $entry['line'], 'reason' => 'email is already assigned to an account or vendor'];
+
+                continue;
             }
             $emails[] = $row['email'];
-            $rows[$index] = $row;
+            $validRows[] = $row;
         }
 
-        DB::transaction(function () use ($rows): void {
-            foreach ($rows as $row) {
+        if ($validRows === []) {
+            return redirect()->route('vendors.index')->with('error', 'No rows could be imported.');
+        }
+
+        DB::transaction(function () use ($validRows): void {
+            foreach ($validRows as $row) {
                 $user = User::create([
                     'first_name' => $row['first_name'],
                     'last_name' => $row['last_name'],
@@ -1516,7 +1558,12 @@ class AuthController extends Controller
             }
         });
 
-        return redirect()->route('vendors.index')->with('success', count($rows).' vendors imported successfully.');
+        $message = count($validRows).' vendors imported successfully.';
+        if ($importErrors !== []) {
+            $message .= ' '.count($importErrors).' row(s) skipped.';
+        }
+
+        return redirect()->route('vendors.index')->with('success', $message)->with('import_errors', $importErrors);
     }
 
     public function payments(): View

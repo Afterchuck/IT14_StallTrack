@@ -29,6 +29,7 @@ class CollectorController extends Controller
     {
         $data = $request->validate([
             'payment_method' => ['required', 'in:QR Pay,Cash'],
+            'amount' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
         ]);
         $pendingCashSubmission = Payment::where('vendor_id', $vendor->id)
             ->where('payment_method', 'Cash')
@@ -89,14 +90,25 @@ class CollectorController extends Controller
             $cashTenderedCents = $cashSubmission
                 ? Bill::cents((string) ($cashSubmission->amount_received ?? $cashSubmission->amount))
                 : $billBalanceCents;
-            $amountCents = min(
+            $maximumCollectibleCents = min(
                 $billBalanceCents,
                 $cashSubmission ? Bill::cents((string) $cashSubmission->amount) : $billBalanceCents,
                 $cashTenderedCents,
             );
+            $amountCents = filled($data['amount'] ?? null)
+                ? Bill::cents((string) $data['amount'])
+                : $maximumCollectibleCents;
+
+            if ($amountCents > $maximumCollectibleCents) {
+                throw ValidationException::withMessages([
+                    'amount' => 'The collection amount cannot exceed the outstanding balance or the vendor cash submission.',
+                ]);
+            }
 
             if ($amountCents <= 0) {
-                abort(422, 'The confirmed payment amount must be greater than zero.');
+                throw ValidationException::withMessages([
+                    'amount' => 'The collection amount must be greater than zero.',
+                ]);
             }
 
             if ($cashSubmission) {
@@ -158,6 +170,14 @@ class CollectorController extends Controller
             $cashSubmission = null;
             $bill = $rental->bills->first();
         }
+        $maximumCollectionCents = $bill ? Bill::cents((string) $bill->balance) : 0;
+        if ($cashSubmission) {
+            $maximumCollectionCents = min(
+                $maximumCollectionCents,
+                Bill::cents((string) $cashSubmission->amount),
+                Bill::cents((string) ($cashSubmission->amount_received ?? $cashSubmission->amount)),
+            );
+        }
 
         return view('Collector.vendor', [
             'vendor' => $vendor,
@@ -165,6 +185,7 @@ class CollectorController extends Controller
             'stall' => $rental->stall,
             'bill' => $bill,
             'cashSubmission' => $cashSubmission,
+            'maximumCollectionAmount' => Bill::decimal($maximumCollectionCents),
             'payments' => Payment::where('vendor_id', $vendor->id)
                 ->where('status', 'Paid')
                 ->latest('paid_at')
@@ -178,7 +199,12 @@ class CollectorController extends Controller
     {
         $search = trim((string) $request->input('search', ''));
         $today = today();
-        $rentals = Rental::with(['vendor', 'stall', 'bills' => fn (HasMany $query) => $query->outstanding()->orderBy('due_date')])
+        $rentals = Rental::with([
+            'vendor' => fn ($query) => $query
+                ->withCount('bills')
+                ->with(['bills' => fn (HasMany $bills) => $bills->outstanding()->orderBy('due_date')]),
+            'stall',
+        ])
             ->active()
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
