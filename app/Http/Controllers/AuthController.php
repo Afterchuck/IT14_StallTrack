@@ -553,7 +553,7 @@ class AuthController extends Controller
         $eWalletProviders = $paymentChannels->pluck('provider')->all();
 
         $validated = $request->validate([
-            'bill_id' => ['required', 'integer'],
+            'bill_id' => [Rule::requiredIf($request->input('payment_method') === 'Cash'), 'nullable', 'integer'],
             'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'payment_method' => ['required', 'string', Rule::in(['Cash', ...$eWalletProviders])],
@@ -1104,7 +1104,16 @@ class AuthController extends Controller
     private function createStallWithUniqueNumber(array $attributes): Stall
     {
         $generateNumber = empty($attributes['stall_number']);
-        $nextNumber = (int) Stall::max('id') + 1;
+        $nextNumber = (int) Stall::query()
+            ->pluck('stall_number')
+            ->map(static function (?string $stallNumber): int {
+                if (preg_match('/^ST-(\d+)$/', $stallNumber ?? '', $matches) !== 1) {
+                    return 0;
+                }
+
+                return (int) $matches[1];
+            })
+            ->max() + 1;
 
         for ($attempt = 0; $attempt < 5; $attempt++) {
             if ($generateNumber) {

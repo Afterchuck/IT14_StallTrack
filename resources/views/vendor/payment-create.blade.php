@@ -25,9 +25,42 @@
         @endif
 
         @if ($bills->isEmpty())
-            <section class="w-full max-w-6xl rounded-lg border border-emerald-200 bg-emerald-50 p-6 md:p-8" role="status">
-                <h2 class="m-0 text-lg font-bold text-emerald-900">All bills paid</h2>
-                <p class="mb-0 mt-2 text-sm text-emerald-800">All your bills have been paid. There are no outstanding bills to submit a payment for.</p>
+            <section class="w-full max-w-6xl rounded-lg border border-slate-200 bg-white p-6 md:p-8">
+                <h2 class="m-0 text-lg font-bold text-slate-900">Choose a payment method</h2>
+                <p class="mb-5 mt-2 text-sm text-slate-600">Cash submission will be available after a bill is issued.</p>
+
+                @if ($proofTargetPayment)
+                    <p class="mb-5 rounded-md bg-indigo-50 p-3 text-sm text-indigo-900" role="status">
+                        This proof will be added to your E-Wallet payment of PHP {{ number_format((float) $proofTargetPayment->amount, 2) }}.
+                        <a class="font-semibold underline" href="{{ route('vendor.payments') }}">Upload your receipt from Payments.</a>
+                    </p>
+                @endif
+
+                @forelse ($paymentChannels as $paymentChannel)
+                    <form method="POST" action="{{ route('vendor.payment.store') }}" class="mb-5 max-w-2xl rounded-lg border border-slate-200 p-5">
+                        @csrf
+                        <input name="payment_method" type="hidden" value="{{ $paymentChannel->provider }}">
+                        <h3 class="m-0 text-base font-bold text-slate-900">{{ $paymentChannel->provider }} payment</h3>
+                        <div class="mt-4 flex flex-wrap items-center gap-4 rounded-md bg-indigo-50 p-4">
+                            <img class="size-36 rounded-md bg-white object-contain p-2" src="{{ $paymentChannel->qrUrl() }}" alt="{{ $paymentChannel->provider }} payment QR code">
+                            <div>
+                                <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $paymentChannel->provider }} account</span>
+                                <strong class="mt-1 block text-sm text-slate-900">{{ $paymentChannel->account_name ?: 'Market Administration' }}</strong>
+                                @if ($paymentChannel->receiving_number)
+                                    <p class="mb-0 mt-1 text-sm text-slate-700">{{ $paymentChannel->receiving_number }}</p>
+                                @endif
+                            </div>
+                        </div>
+                        <label class="mb-2 mt-4 block text-xs font-semibold text-slate-600" for="amount-no-bill-{{ $paymentChannel->id }}">Amount to pay</label>
+                        <input id="amount-no-bill-{{ $paymentChannel->id }}" name="amount" type="number" min="0.01" max="99999999.99" step="0.01" value="{{ old('amount') }}" class="h-11 w-full rounded-md border border-slate-300 px-3 text-sm" required>
+                        <label class="mb-2 mt-4 block text-xs font-semibold text-slate-600" for="paid-at-no-bill-{{ $paymentChannel->id }}">Payment date</label>
+                        <input id="paid-at-no-bill-{{ $paymentChannel->id }}" name="paid_at" type="date" max="{{ today()->toDateString() }}" value="{{ old('paid_at', today()->toDateString()) }}" class="h-11 w-full rounded-md border border-slate-300 px-3 text-sm" required>
+                        <label class="mt-4 flex items-start gap-2 text-sm text-slate-700"><input class="mt-1" type="checkbox" name="confirmed" value="1" required><span>I confirm that the payment amount is correct.</span></label>
+                        <button class="mt-5 w-full rounded-md bg-emerald-800 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-900" type="submit">Submit E-Wallet payment</button>
+                    </form>
+                @empty
+                    <p class="mb-0 rounded-md bg-amber-50 p-3 text-sm text-amber-800">No official e-wallet QR code has been published by Market Administration yet.</p>
+                @endforelse
             </section>
         @else
             <div class="grid gap-5 xl:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)]">
