@@ -44,6 +44,35 @@ class Bill extends Model
         return $this->hasMany(Payment::class);
     }
 
+    /**
+     * Every payment transaction for this billing period: the ones applied to it and the submissions still
+     * waiting for review (or rejected) that were made for it. Each payment is its own row; none are merged.
+     *
+     * @return Builder<Payment>
+     */
+    public function transactions(): Builder
+    {
+        return Payment::query()
+            ->where(fn (Builder $payments) => $payments->where('bill_id', $this->id)
+                ->orWhere(fn (Builder $submissions) => $submissions->whereNull('bill_id')->where('submission_bill_id', $this->id)))
+            ->oldest('paid_at')
+            ->oldest('id');
+    }
+
+    /**
+     * Total of this bill's submissions still waiting for review (pending e-wallet or cash awaiting collection), in centavos.
+     */
+    public function awaitingReviewCents(?int $exceptPaymentId = null): int
+    {
+        return Payment::query()
+            ->where('submission_bill_id', $this->id)
+            ->whereNull('bill_id')
+            ->whereIn('status', ['Recorded', Payment::STATUS_PENDING_VERIFICATION])
+            ->when($exceptPaymentId, fn (Builder $payments) => $payments->whereKeyNot($exceptPaymentId))
+            ->pluck('amount')
+            ->sum(fn (string $amount): int => self::cents($amount));
+    }
+
     public function scopeOutstanding(Builder $query): Builder
     {
         return $query->whereColumn('paid_amount', '<', 'amount');

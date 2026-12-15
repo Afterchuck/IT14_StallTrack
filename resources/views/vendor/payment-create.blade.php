@@ -1,5 +1,5 @@
 <x-layouts.vendor title="Submit Stall Rent Payment" active="payments">
-    @php($selectedBill = $bills->firstWhere('id', old('bill_id')) ?? $bills->first())
+    @php($selectedBill = $bills->firstWhere('id', old('bill_id', request()->integer('bill'))) ?? $bills->first())
     @php($defaultPaymentMethod = old('payment_method', $paymentChannels->first()?->provider ?? 'Cash'))
 
     <div class="mx-auto max-w-[1120px] px-4 py-6 sm:px-5 sm:py-8 md:px-8 md:py-10">
@@ -67,18 +67,17 @@
                 <section class="grid content-start gap-5">
                     <article class="rounded-lg border border-slate-200 bg-white p-5">
                         <div class="mb-4 flex items-center justify-between"><h2 class="m-0 text-base font-bold text-slate-900">1. Select payment method</h2><span class="text-xs text-emerald-700">Cash or e-wallet</span></div>
-                        <div class="grid gap-2 sm:grid-cols-3">
-                            <label class="flex cursor-pointer items-center gap-3 rounded-md border border-slate-200 p-3 text-sm font-semibold text-slate-700 has-[:checked]:border-emerald-700 has-[:checked]:bg-emerald-50">
+                        <div class="grid gap-3 sm:auto-cols-fr sm:grid-flow-col">
+                            <label class="flex min-h-14 cursor-pointer items-center gap-3 whitespace-nowrap rounded-md border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 has-[:checked]:border-emerald-700 has-[:checked]:bg-emerald-50">
                                 <input type="radio" name="payment_method" value="Cash" data-payment-method @checked($defaultPaymentMethod === 'Cash') required>
                                 Cash payment
                             </label>
                             @foreach ($paymentChannels as $paymentChannel)
-                                <label class="flex cursor-pointer items-center gap-3 rounded-md border border-slate-200 p-3 text-sm font-semibold text-slate-700 has-[:checked]:border-emerald-700 has-[:checked]:bg-emerald-50">
+                                <label class="flex min-h-14 cursor-pointer items-center gap-3 whitespace-nowrap rounded-md border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 has-[:checked]:border-emerald-700 has-[:checked]:bg-emerald-50">
                                     <input type="radio" name="payment_method" value="{{ $paymentChannel->provider }}" data-payment-method @checked($defaultPaymentMethod === $paymentChannel->provider) required>
                                     {{ $paymentChannel->provider === 'E-Wallet' ? 'E-Wallet' : $paymentChannel->provider.' e-wallet' }}
                                 </label>
                             @endforeach
-                            @include('vendor.partials.payment-proof-modal')
                         </div>
                         @if ($paymentChannels->isEmpty())
                             <p class="mb-0 mt-4 rounded-md bg-amber-50 p-3 text-xs leading-5 text-amber-800">No e-wallet QR code has been published by Market Administration yet. Cash payment is currently available.</p>
@@ -112,7 +111,7 @@
                             <input name="payment_method" type="hidden" value="{{ $paymentChannel->provider }}">
                             <button class="absolute right-4 top-3 text-2xl leading-none text-slate-500 hover:text-slate-800" type="button" data-close-payment-form aria-label="Close {{ $paymentChannel->provider }} payment form">&times;</button>
                             <h2 id="e-wallet-payment-form-title-{{ $paymentChannel->id }}" class="m-0 text-base font-bold text-slate-900">2. E-Wallet payment form</h2>
-                            <p class="mb-0 mt-2 rounded-md bg-emerald-50 p-3 text-sm leading-6 text-emerald-800" role="status">Selected payment method: {{ $paymentChannel->provider }}. Scan the QR code and pay, then add your receipt, account details and reference number using Payment Proof. Your balance will update after the payment is confirmed.</p>
+                            <p class="mb-0 mt-2 rounded-md bg-emerald-50 p-3 text-sm leading-6 text-emerald-800" role="status">Selected payment method: {{ $paymentChannel->provider }}. Scan the QR code and pay, then add your receipt and reference number with the Upload receipt button on your Payments page. Your balance will update after the payment is confirmed.</p>
                             @include('vendor.partials.payment-bill-fields', ['bills' => $bills, 'selectedBill' => $selectedBill, 'suffix' => 'e-wallet-'.$paymentChannel->id])
                             <div class="mt-4 grid gap-4 rounded-lg border border-indigo-200 bg-indigo-50 p-4 sm:grid-cols-[160px_1fr]">
                                 <img class="mx-auto aspect-square w-40 rounded-md bg-white object-contain p-2" src="{{ $paymentChannel->qrUrl() }}" alt="{{ $paymentChannel->provider }} payment QR code">

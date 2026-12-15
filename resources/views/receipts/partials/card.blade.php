@@ -3,12 +3,8 @@
     $isCash = $payment->payment_method === 'Cash';
     $isOfficial = $payment->hasOfficialReceipt();
     $stallNumber = $receiptBill?->stall_number ?: $payment->vendor?->stall_number;
-    $statusLabel = match (true) {
-        $isOfficial => $isCash ? 'PAID / CONFIRMED' : 'PAID / VERIFIED',
-        $payment->status === 'Recorded' => 'AWAITING CASH COLLECTION',
-        $payment->status === \App\Models\Payment::STATUS_PENDING_VERIFICATION => 'PENDING VERIFICATION',
-        default => strtoupper((string) $payment->status),
-    };
+    $statusLabel = $payment->receiptStatusLabel();
+    $summary = $payment->billSummary();
     $confirmedAt = $payment->confirmed_at ?? $payment->reviewed_at ?? $payment->updated_at;
     $logo = 'data:image/svg+xml;base64,'.base64_encode('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="#065f46"/><g transform="translate(12 12)" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 10.5 12 4l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1zM8 10h8"/></g></svg>');
 @endphp
@@ -30,7 +26,7 @@
     </table>
 
     <div class="receipt-amount">
-        <small>{{ $isOfficial ? 'Amount paid' : 'Amount submitted' }}</small>
+        <small>{{ $isOfficial ? 'Amount paid (this transaction)' : 'Amount submitted' }}</small>
         <strong>PHP {{ number_format((float) $payment->amount, 2) }}</strong>
         <span @class(['receipt-status', 'receipt-status-pending' => ! $isOfficial])>{{ $statusLabel }}</span>
     </div>
@@ -44,7 +40,14 @@
             <tr><th scope="row">Vendor name</th><td>{{ $payment->vendor?->name ?: $payment->vendor_name }}</td></tr>
             <tr><th scope="row">Stall number</th><td>{{ $stallNumber ?: 'Not assigned' }}</td></tr>
             <tr><th scope="row">Billing period</th><td>{{ $receiptBill ? $receiptBill->period_start->format('M d, Y').' - '.$receiptBill->period_end->format('M d, Y') : 'Not linked to a bill' }}</td></tr>
-            <tr><th scope="row">Amount submitted</th><td>PHP {{ number_format((float) $payment->amount, 2) }}</td></tr>
+            @if ($summary)
+                <tr><th scope="row">Total billing amount</th><td>PHP {{ number_format((float) $summary['bill_total'], 2) }}</td></tr>
+            @endif
+            <tr><th scope="row">{{ $isOfficial ? 'Amount paid (this transaction)' : 'Amount submitted' }}</th><td>PHP {{ number_format((float) $payment->amount, 2) }}</td></tr>
+            @if ($summary)
+                <tr><th scope="row">{{ $isOfficial ? 'Total paid so far' : 'Total confirmed so far' }}</th><td>PHP {{ number_format((float) $summary['paid_to_date'], 2) }}</td></tr>
+                <tr><th scope="row">{{ $isOfficial ? 'Remaining balance' : 'Remaining balance (before confirmation)' }}</th><td>PHP {{ number_format((float) $summary['remaining'], 2) }}</td></tr>
+            @endif
             @if ($isOfficial && $isCash && $payment->amount_received !== null)
                 <tr><th scope="row">Cash received</th><td>PHP {{ number_format((float) $payment->amount_received, 2) }}</td></tr>
                 <tr><th scope="row">Change</th><td>PHP {{ number_format((float) $payment->change_amount, 2) }}</td></tr>

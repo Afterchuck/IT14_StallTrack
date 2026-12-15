@@ -54,7 +54,9 @@ class PaymentReceiptTest extends TestCase
             ->assertSee('PHP 500.00')
             ->assertSee('CASH')
             ->assertSee($payment->paid_at->format('M d, Y'))
-            ->assertSee('PAID / CONFIRMED')
+            ->assertSee('PARTIALLY PAID')
+            ->assertDontSee('PAID / CONFIRMED')
+            ->assertSeeInOrder(['Total billing amount', 'PHP 1,150.00', 'Amount paid (this transaction)', 'PHP 500.00', 'Total paid so far', 'PHP 500.00', 'Remaining balance', 'PHP 650.00'])
             ->assertSee('Date and time of confirmation')
             ->assertSee($payment->confirmed_at->format('M d, Y g:i A'))
             ->assertSee('Field Collector')
@@ -81,7 +83,7 @@ class PaymentReceiptTest extends TestCase
             ->assertDownload('receipt-'.$payment->id.'.svg');
 
         foreach ([$collector, $admin] as $staff) {
-            $this->actingAs($staff)->get(route('payments.receipt.show', $payment))->assertOk()->assertSee($payment->stalltrack_reference)->assertSee('PAID / CONFIRMED');
+            $this->actingAs($staff)->get(route('payments.receipt.show', $payment))->assertOk()->assertSee($payment->stalltrack_reference)->assertSee('PARTIALLY PAID');
             $this->get(route('payments.receipt.download', $payment))->assertOk()->assertDownload('receipt-'.$payment->id.'.svg');
         }
         $this->assertSame(1, Payment::where('vendor_id', $vendor->id)->count());
@@ -123,7 +125,8 @@ class PaymentReceiptTest extends TestCase
             ->assertSee('E-Wallet transaction reference number')
             ->assertSee($approved->stalltrack_reference)
             ->assertSee('EW-APPROVE-1')
-            ->assertSee('PAID / VERIFIED');
+            ->assertSee('PARTIALLY PAID')
+            ->assertSee('PHP 850.00');
         $this->get(route('vendor.payment.receipt.download', $approved))->assertOk()->assertDownload('receipt-'.$approved->id.'.svg');
         $this->get(route('vendor.payment.receipt', $approved))->assertOk();
         $this->get(route('vendor.dashboard'))->assertOk()->assertDontSee('id="payment-receipt-popup"', false);
@@ -159,7 +162,7 @@ class PaymentReceiptTest extends TestCase
             'payment_method' => 'E-Wallet', 'confirmed' => 1,
         ])->assertOk()
             ->assertSee('id="payment-receipt-popup"', false)
-            ->assertSee('Next, open Payment Proof to add your receipt, account details and transaction reference number.')
+            ->assertSee('Next, go to your Payments page and click Upload receipt to add your receipt and transaction reference number.')
             ->assertSee('PENDING VERIFICATION')
             ->assertSee('E-WALLET')
             ->assertDontSee('Add it using Payment Proof')
@@ -228,7 +231,8 @@ class PaymentReceiptTest extends TestCase
         $this->actingAs($vendorUser)->get(route('vendor.dashboard'))
             ->assertOk()
             ->assertSee('Your cash payment was received and confirmed by Market Administration.')
-            ->assertSee('PAID / CONFIRMED')
+            ->assertSee('PARTIALLY PAID')
+            ->assertSee('PHP 500.00')
             ->assertSee('Market Admin');
     }
 

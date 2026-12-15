@@ -57,7 +57,7 @@
                         @foreach ($legacyPayments as $receipt)
                             <p class="m-0">{{ $receipt->receipt_number }} · Ref {{ $receipt->reference_number ?: 'not provided' }}
                                 @if ($receipt->proof_path)
-                                    · <a href="{{ route('payments.proof', $receipt) }}" target="_blank" rel="noopener">View payment proof</a>
+                                    · <x-proof-viewer :payment="$receipt" />
                                 @endif
                             </p>
                         @endforeach

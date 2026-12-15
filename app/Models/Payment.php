@@ -108,6 +108,67 @@ class Payment extends Model
             ->oldest('id');
     }
 
+    /**
+     * Billing totals to print on this payment's receipt.
+     *
+     * For an approved payment, "paid to date" counts only the approved payments on the same bill confirmed
+     * up to and including this one, so an older receipt keeps showing the balance as it was after that payment.
+     * For a pending submission it shows the bill as it stands now, before this payment is confirmed.
+     *
+     * @return array{bill_total: string, this_payment: string, paid_to_date: string, remaining: string, status: string}|null
+     */
+    public function billSummary(): ?array
+    {
+        $bill = $this->bill ?? $this->submissionBill;
+        if (! $bill) {
+            return null;
+        }
+
+        $approvedPayments = self::query()
+            ->where('bill_id', $bill->id)
+            ->where('status', self::STATUS_APPROVED);
+
+        $countsThisPayment = $this->hasOfficialReceipt() && (int) $this->bill_id === $bill->id;
+        if ($countsThisPayment) {
+            $approvedPayments->where(fn (Builder $earlier) => $this->confirmed_at === null
+                ? $earlier->where('id', '<=', $this->id)
+                : $earlier->where('confirmed_at', '<', $this->confirmed_at)
+                    ->orWhere(fn (Builder $sameTime) => $sameTime->where('confirmed_at', $this->confirmed_at)->where('id', '<=', $this->id))
+                    ->orWhere(fn (Builder $legacy) => $legacy->whereNull('confirmed_at')->where('id', '<=', $this->id)));
+        }
+
+        $paidToDateCents = $approvedPayments->pluck('amount')->sum(fn (string $amount): int => Bill::cents($amount));
+        $remainingCents = max(0, Bill::cents($bill->amount) - $paidToDateCents);
+
+        return [
+            'bill_total' => Bill::decimal(Bill::cents($bill->amount)),
+            'this_payment' => Bill::decimal(Bill::cents($this->amount)),
+            'paid_to_date' => Bill::decimal($paidToDateCents),
+            'remaining' => Bill::decimal($remainingCents),
+            'status' => match (true) {
+                $remainingCents === 0 => 'PAID / CONFIRMED',
+                $paidToDateCents > 0 => 'PARTIALLY PAID',
+                default => 'UNPAID',
+            },
+        ];
+    }
+
+    /**
+     * The status shown on this payment's receipt: the bill's standing after an approved payment, or the review stage while pending.
+     */
+    public function receiptStatusLabel(): string
+    {
+        if ($this->hasOfficialReceipt()) {
+            return $this->billSummary()['status'] ?? 'PAID / CONFIRMED';
+        }
+
+        return match ($this->status) {
+            'Recorded' => 'AWAITING CASH COLLECTION',
+            self::STATUS_PENDING_VERIFICATION => 'PENDING VERIFICATION',
+            default => strtoupper((string) $this->status),
+        };
+    }
+
     public function bill(): BelongsTo
     {
         return $this->belongsTo(Bill::class);
