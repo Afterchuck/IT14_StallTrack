@@ -14,6 +14,12 @@
     @if (session('success'))
         <div class="success-alert">{{ session('success') }}</div>
     @endif
+    @if (session('error'))
+        <div class="form-alert" role="alert">{{ session('error') }}</div>
+    @endif
+    @if (session('import_errors'))
+        <div class="form-alert" role="alert"><ul>@foreach (session('import_errors') as $importError)<li>Row {{ $importError['row'] }}: {{ $importError['reason'] }}</li>@endforeach</ul></div>
+    @endif
     @if ($errors->any())
         <div class="form-alert" role="alert">{{ $errors->first() }}</div>
     @endif
@@ -44,11 +50,21 @@
         <a href="{{ route('stalls') }}" class="app-btn-cancel">Clear</a>
     </form>
 
-    <div class="vendor-management-actions mt-4 flex items-center gap-3">
+    <div class="vendor-management-actions mt-4 flex flex-wrap items-center gap-3">
         <button type="button" class="app-btn-primary cursor-pointer text-sm font-semibold inline-flex items-center gap-2" onclick="openModal('addStallModal')">
             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
             + Add Stall
         </button>
+        <form id="stallImportForm" method="POST" action="{{ route('stalls.import') }}" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2">
+            @csrf
+            <button class="vendor-secondary-action inline-flex items-center gap-1.5" type="button" onclick="document.getElementById('stallImportFile').click()">
+                <svg class="size-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 16V4m0 0L8 8m4-4 4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" /></svg>
+                Import Stalls (CSV)
+            </button>
+            <input id="stallImportFile" class="hidden" type="file" name="stall_file" accept=".csv,text/csv" required onchange="if (this.files.length) this.form.requestSubmit()">
+            <a class="text-xs text-slate-600 underline" href="{{ route('stalls.import-template') }}">Download CSV template</a>
+        </form>
+        <p class="basis-full text-xs text-slate-500">CSV columns: Market Section, Location/Building, Stall Type, Length, Width, Rate per square meter, Initial Status. Monthly Rate is calculated automatically.</p>
     </div>
 
     <section class="vendor-directory-card mt-5">
@@ -482,8 +498,10 @@
             document.getElementById('edit_stall_rate_per_sqm').value = isRetry ? modal.dataset.oldRatePerSqm : (stall.rate_per_sqm || '');
             document.getElementById('edit_stall_status').value = isRetry ? modal.dataset.oldStatus : (stall.status || 'Available');
             const availableStatusOption = document.querySelector('#edit_stall_status option[value="Available"]');
-            availableStatusOption.disabled = Boolean(stall.assigned_vendor_name);
-            document.getElementById('edit_stall_status_help').classList.toggle('hidden', !stall.assigned_vendor_name);
+            const hasActiveRental = (stall.rentals || []).length > 0;
+            const isAssigned = Boolean(stall.assigned_vendor_name) || hasActiveRental;
+            availableStatusOption.disabled = isAssigned;
+            document.getElementById('edit_stall_status_help').classList.toggle('hidden', !isAssigned);
             updateStallRate('edit_stall_length', 'edit_stall_width', 'edit_stall_rate_per_sqm', 'edit_stall_rate', 'edit_stall_area_output');
             openModal('editStallModal');
         }

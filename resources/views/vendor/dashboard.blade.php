@@ -1,17 +1,17 @@
 <x-layouts.vendor title="Vendor Dashboard">
     @php
         $vendorPayments = $payments ?? collect();
-        $firstName = explode(' ', auth()->user()->name)[0];
+        $firstName = auth()->user()->first_name;
         $currentBalance = $bills->sum(fn ($bill) => (float) $bill->balance);
         $nextDueBill = $bills->first();
     @endphp
 
-    <div class="mx-auto max-w-[1180px] px-5 py-8 md:px-8 md:py-10">
+    <div class="mx-auto max-w-[1180px] px-4 py-6 sm:px-5 sm:py-8 md:px-8 md:py-10">
         <p class="m-0 text-[10px] font-semibold tracking-[.12em] text-emerald-700">
             {{ $vendor?->stall_number ?: 'STALL PENDING ASSIGNMENT' }} · MUNICIPAL MARKET
         </p>
 
-        <section class="mb-8 mt-2 flex items-end justify-between gap-5">
+        <section class="mb-8 mt-2 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end sm:gap-5">
             <div>
                 <h1 class="m-0 text-[28px] font-bold tracking-[-.03em] text-slate-900">Good day, {{ $firstName }}</h1>
                 <p class="mb-0 mt-2 text-sm text-slate-500">Here is a quick view of your stall lease and payment records.</p>
@@ -52,6 +52,7 @@
                     <h2 class="m-0 text-sm font-bold text-slate-900">{{ $nextDueBill->is_overdue ? 'Your stall rent is overdue' : 'Your next stall rent is due' }}</h2>
                     <p class="mb-0 mt-1 text-xs text-slate-600">
                         ₱{{ number_format((float) $nextDueBill->balance, 2) }} is due on {{ $nextDueBill->due_date->format('F j, Y') }}.
+                        <span class="ml-1 inline-flex rounded-sm bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-800">{{ $nextDueBill->status }}</span>
                     </p>
                 </div>
                 <div class="flex items-center gap-4"><a class="shrink-0 text-xs font-semibold text-emerald-800 no-underline hover:underline" href="{{ route('vendor.payment.create') }}">Pay now →</a><a class="shrink-0 text-xs font-semibold text-slate-700 no-underline hover:underline" href="{{ route('vendor.bills.show', $nextDueBill) }}">View bill</a></div>
@@ -79,7 +80,7 @@
                         <tbody>
                             @forelse ($vendorPayments->take(4) as $payment)
                                 <tr>
-                                    <td class="border-b border-slate-100 px-3 py-3 text-xs text-slate-600">{{ $payment->receipt_number }}</td>
+                                    <td class="border-b border-slate-100 px-3 py-3 text-xs text-slate-600">{{ $payment->stalltrack_reference }}</td>
                                     <td class="border-b border-slate-100 px-3 py-3 text-xs text-slate-600">{{ $payment->paid_at->format('M d, Y') }}</td>
                                     <td class="border-b border-slate-100 px-3 py-3 text-xs font-semibold text-slate-900">₱{{ number_format((float) $payment->amount, 2) }}</td>
                                     <td class="border-b border-slate-100 px-3 py-3 text-xs">

@@ -53,6 +53,61 @@ class MarketOperationsTest extends TestCase
             ->assertViewHas('vendors', fn ($vendors): bool => $vendors->isEmpty());
     }
 
+    public function test_admin_can_send_the_first_bill_and_notify_the_vendor_when_creating_an_active_rental(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $vendorUser = User::factory()->create(['role' => 'vendor']);
+        $vendor = Vendor::factory()->for($vendorUser)->create(['status' => 'Pending']);
+        $stall = Stall::factory()->create(['status' => 'Available', 'stall_number' => 'F-02']);
+
+        $this->actingAs($admin)->post(route('rentals.store'), [
+            'vendor_id' => $vendor->id,
+            'stall_id' => $stall->id,
+            'start_date' => '2026-12-01',
+            'end_date' => '2027-12-01',
+            'rent_amount' => '3500.00',
+            'billing_cycle' => 'Monthly',
+            'status' => 'Active',
+            'send_initial_bill' => '1',
+            'initial_bill_due_date' => '2026-12-08',
+        ])->assertSessionHasNoErrors()->assertRedirect(route('rentals'));
+
+        $rental = Rental::where('vendor_id', $vendor->id)->firstOrFail();
+        $bill = Bill::where('rental_id', $rental->id)->firstOrFail();
+
+        $this->assertSame('2026-12-01', $bill->period_start->toDateString());
+        $this->assertSame('2026-12-31', $bill->period_end->toDateString());
+        $this->assertSame('2026-12-08', $bill->due_date->toDateString());
+        $this->assertSame('3500.00', $bill->amount);
+        $this->assertSame(7, $rental->fresh()->billing_due_days);
+        $this->assertSame('Your rental bill is ready', $vendor->notifications()->firstOrFail()->data['title']);
+        $this->assertSame($bill->id, $vendor->notifications()->firstOrFail()->data['bill_id']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'bill_sent', 'subject_id' => $bill->id]);
+    }
+
+    public function test_vendor_billing_notification_is_only_sent_for_active_rentals(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $vendor = Vendor::factory()->create(['status' => 'Pending']);
+        $stall = Stall::factory()->create(['status' => 'Available']);
+
+        $this->actingAs($admin)->from(route('rentals'))->post(route('rentals.store'), [
+            'vendor_id' => $vendor->id,
+            'stall_id' => $stall->id,
+            'start_date' => '2026-12-01',
+            'end_date' => '2027-12-01',
+            'rent_amount' => '3500.00',
+            'billing_cycle' => 'Monthly',
+            'status' => 'Pending',
+            'send_initial_bill' => '1',
+            'initial_bill_due_date' => '2026-12-08',
+        ])->assertSessionHasErrors('send_initial_bill');
+
+        $this->assertDatabaseCount('rentals', 0);
+        $this->assertDatabaseCount('bills', 0);
+        $this->assertDatabaseCount('notifications', 0);
+    }
+
     public function test_stall_numbers_are_generated_and_skip_existing_numbers(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
@@ -145,6 +200,25 @@ class MarketOperationsTest extends TestCase
             'dimensions' => '2.50m x 4.00m',
             'monthly_rate' => '2000.00',
         ]);
+    }
+
+    public function test_admin_cannot_mark_a_stall_available_while_it_has_an_active_rental(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $vendor = Vendor::factory()->create(['stall_number' => null]);
+        $stall = Stall::factory()->create(['status' => 'Occupied']);
+        Rental::factory()->for($vendor)->for($stall)->create(['status' => 'Active']);
+
+        $this->actingAs($admin)->put(route('stalls.update', $stall), [
+            'stall_number' => $stall->stall_number,
+            'market_section' => $stall->market_section,
+            'length_m' => '2.00',
+            'width_m' => '2.00',
+            'rate_per_sqm' => '100.00',
+            'status' => 'Available',
+        ])->assertSessionHasErrors('status');
+
+        $this->assertSame('Occupied', $stall->fresh()->status);
     }
 
     public function test_admin_cannot_save_a_stall_when_the_calculated_rate_exceeds_the_supported_amount(): void
@@ -407,7 +481,8 @@ class MarketOperationsTest extends TestCase
         $stall = Stall::factory()->create(['status' => 'Available']);
 
         $this->actingAs($admin)->post(route('vendors.store'), [
-            'name' => 'Details Only Vendor',
+            'first_name' => 'Details Only',
+            'last_name' => 'Vendor',
             'market_section' => 'Food',
             'stall_number' => $stall->stall_number,
             'monthly_rent' => 3500,
@@ -418,7 +493,8 @@ class MarketOperationsTest extends TestCase
         ])->assertSessionHasNoErrors()->assertRedirect(route('vendors.index'));
 
         $this->assertDatabaseHas('vendors', [
-            'name' => 'Details Only Vendor', 'stall_number' => null,
+            'first_name' => 'Details Only',
+            'last_name' => 'Vendor', 'stall_number' => null,
             'monthly_rent' => null, 'contract_start_date' => null,
             'contract_end_date' => null, 'contract_until' => null, 'status' => 'Pending',
         ]);
@@ -426,15 +502,15 @@ class MarketOperationsTest extends TestCase
         $this->assertDatabaseHas('stalls', ['id' => $stall->id, 'status' => 'Available']);
     }
 
-    public function test_vendor_management_page_hides_vendor_and_stall_creation_controls(): void
+    public function test_vendor_management_page_offers_add_vendor_but_hides_stall_creation_controls(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
 
         $this->actingAs($admin)->get(route('vendors.index'))
-            ->assertDontSee('+ Add Vendor')
+            ->assertSee('+ Add Vendor')
             ->assertDontSee('+ Add Stall')
-            ->assertDontSee('id="addVendorModal"', false)
-            ->assertDontSee('id="addVendorForm"', false)
+            ->assertSee('id="addVendorModal"', false)
+            ->assertSee('id="addVendorForm"', false)
             ->assertDontSee('id="addStallModal"', false)
             ->assertDontSee('id="addStallForm"', false)
             ->assertDontSee('id="confirmStallModal"', false)
@@ -452,7 +528,8 @@ class MarketOperationsTest extends TestCase
         ]);
 
         $response = $this->actingAs($admin)->post(route('vendors.store'), [
-            'name' => 'New Vendor',
+            'first_name' => 'New',
+            'last_name' => 'Vendor',
             'contact_number' => '+63 917 555 0000',
             'email' => 'new-vendor@example.com',
             'residential_address' => '123 Market Street',
@@ -463,7 +540,8 @@ class MarketOperationsTest extends TestCase
         $vendor = Vendor::where('email', 'new-vendor@example.com')->firstOrFail();
         $this->assertDatabaseHas('vendors', [
             'id' => $vendor->id,
-            'name' => 'New Vendor',
+            'first_name' => 'New',
+            'last_name' => 'Vendor',
             'residential_address' => '123 Market Street',
             'stall_number' => null,
             'monthly_rent' => null,

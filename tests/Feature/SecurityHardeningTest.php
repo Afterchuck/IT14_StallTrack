@@ -30,7 +30,7 @@ class SecurityHardeningTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_registration_can_be_disabled_and_is_rate_limited_when_enabled(): void
+    public function test_registration_can_be_disabled_and_has_no_submission_rate_limit(): void
     {
         config(['security.registration_enabled' => false]);
         $this->get(route('register'))->assertNotFound();
@@ -38,7 +38,7 @@ class SecurityHardeningTest extends TestCase
         $this->assertDatabaseCount('users', 0);
         config(['security.registration_enabled' => true]);
         $this->post(route('register.store'), [])->assertSessionHasErrors();
-        $this->post(route('register.store'), [])->assertTooManyRequests();
+        $this->post(route('register.store'), [])->assertSessionHasErrors();
         $this->assertDatabaseCount('vendors', 0);
     }
 
@@ -255,7 +255,7 @@ class SecurityHardeningTest extends TestCase
     private function vendorData(Stall $stall): array
     {
         return [
-            'name' => 'Vendor', 'stall_number' => $stall->stall_number,
+            'first_name' => 'Test', 'last_name' => 'Vendor', 'stall_number' => $stall->stall_number,
             'market_section' => $stall->market_section, 'monthly_rent' => '3500.00',
             'billing_cycle' => 'Monthly', 'contract_start_date' => '2026-01-01',
             'contract_end_date' => '2026-12-31', 'status' => 'Inactive',

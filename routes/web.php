@@ -6,6 +6,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\CollectorController;
 use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\RentalBillingController;
 use App\Http\Controllers\VendorNotificationController;
 use App\Http\Controllers\VendorSupportController;
@@ -27,6 +28,8 @@ Route::get('/', function () {
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('login.store');
+    Route::get('/complete-account-setup', [AuthController::class, 'showVendorPasswordSetup'])->name('vendor.password.setup');
+    Route::post('/complete-account-setup', [AuthController::class, 'completeVendorPasswordSetup'])->middleware('throttle:login')->name('vendor.password.setup.store');
     Route::get('/collector-login', [AuthController::class, 'showCollectorLogin'])->name('collector.login');
     Route::post('/collector-login', [AuthController::class, 'collectorLogin'])->middleware('throttle:login')->name('collector.login.store');
     Route::get('/forgot-password', [PasswordResetController::class, 'showLinkRequestForm'])->name('password.request');
@@ -34,7 +37,7 @@ Route::middleware('guest')->group(function () {
     Route::get('/reset-password/{token}', [PasswordResetController::class, 'showResetForm'])->name('password.reset');
     Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset-submit')->name('password.update');
     Route::get('/register', [AuthController::class, 'showRegistration'])->name('register');
-    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:registration')->name('register.store');
+    Route::post('/register', [AuthController::class, 'register'])->name('register.store');
 });
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
@@ -49,11 +52,15 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::patch('/announcements/{announcement}/unpublish', [AuthController::class, 'unpublishAnnouncement'])->name('announcements.unpublish');
     Route::get('/dashboard', [AuthController::class, 'dashboard'])->name('dashboard');
     Route::get('/vendors', [AuthController::class, 'vendors'])->name('vendors.index');
+    Route::post('/vendors/import', [AuthController::class, 'importVendors'])->name('vendors.import');
+    Route::get('/vendors/import-template', [AuthController::class, 'vendorImportTemplate'])->name('vendors.import-template');
     Route::get('/vendors/create', [AuthController::class, 'createVendor'])->name('vendors.create');
     Route::get('/vendors/{vendor}', [AuthController::class, 'showVendor'])->name('vendors.show');
     Route::get('/vendors/{vendor}/edit', [AuthController::class, 'editVendor'])->name('vendors.edit');
     Route::patch('/vendors/{vendor}/approval', [AuthController::class, 'updateVendorApproval'])->name('vendors.approval.update');
     Route::get('/stalls', [AuthController::class, 'stalls'])->name('stalls');
+    Route::post('/stalls/import', [AuthController::class, 'importStalls'])->name('stalls.import');
+    Route::get('/stalls/import-template', [AuthController::class, 'stallImportTemplate'])->name('stalls.import-template');
     Route::post('/stalls', [AuthController::class, 'storeStall'])->name('stalls.store');
     Route::put('/stalls/{stall}', [AuthController::class, 'updateStall'])->name('stalls.update');
     Route::delete('/stalls/{stall}', [AuthController::class, 'destroyStall'])->name('stalls.destroy');
@@ -67,6 +74,10 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/vendors/{vendor}/payments', [AuthController::class, 'storeVendorPaymentForAdmin'])->name('vendors.payments.store');
     Route::patch('/vendors/{vendor}/payments/{payment}/paid', [AuthController::class, 'markVendorPaymentAsPaid'])->name('vendors.payments.paid');
     Route::get('/payments', [BillingController::class, 'index'])->name('payments');
+    Route::get('/payment-verifications', [BillingController::class, 'verifications'])->name('payments.verifications');
+    Route::patch('/payment-verifications/{payment}', [BillingController::class, 'verify'])->name('payments.verifications.verify');
+    Route::patch('/payment-verifications/{payment}/reject', [BillingController::class, 'reject'])->name('payments.verifications.reject');
+    Route::patch('/payment-verifications/{payment}/confirm-cash', [BillingController::class, 'confirmCash'])->name('payments.verifications.confirm-cash');
     Route::get('/payments/{payment}/proof', [BillingController::class, 'showProof'])->name('payments.proof');
     Route::get('/payment-methods', [AdminPaymentMethodController::class, 'index'])->name('payment-methods.index');
     Route::put('/payment-methods', [AdminPaymentMethodController::class, 'update'])->name('payment-methods.update');
@@ -90,8 +101,11 @@ Route::middleware(['auth', 'role:vendor', EnsureVendorApproved::class])->group(f
     Route::get('/my-stall', [AuthController::class, 'vendorStall'])->name('vendor.stall');
     Route::get('/vendor-payments/submit', [AuthController::class, 'createVendorPayment'])->name('vendor.payment.create');
     Route::post('/vendor-payments/submit', [AuthController::class, 'storeVendorPayment'])->name('vendor.payment.store');
+    Route::post('/vendor-payments/proof', [AuthController::class, 'storeVendorPaymentProof'])->name('vendor.payment.proof.store');
     Route::get('/vendor-payments/{payment}/submitted', [AuthController::class, 'showVendorPaymentSubmission'])->name('vendor.payment.submitted');
     Route::get('/vendor-payments/{payment}/receipt', [AuthController::class, 'showVendorPaymentReceipt'])->name('vendor.payment.receipt');
+    Route::get('/vendor-payments/{payment}/receipt/download', [PaymentReceiptController::class, 'downloadForVendor'])->name('vendor.payment.receipt.download');
+    Route::post('/vendor-payments/{payment}/receipt/seen', [PaymentReceiptController::class, 'acknowledge'])->name('vendor.payment.receipt.acknowledge');
     Route::get('/vendor-payments/export', [AuthController::class, 'exportVendorPayments'])->name('vendor.payments.export');
     Route::get('/vendor-payments', [AuthController::class, 'vendorPayments'])->name('vendor.payments');
     Route::get('/vendor-support', [VendorSupportController::class, 'index'])->name('vendor.support');
@@ -107,6 +121,11 @@ Route::middleware(['auth', 'role:collector'])->group(function () {
     Route::get('/collector-notifications', [CollectorController::class, 'notifications'])->name('collector.notifications');
     Route::get('/collector/vendors/{vendor}', [CollectorController::class, 'vendor'])->name('collector.vendor');
     Route::post('/collector/vendors/{vendor}/collection', [CollectorController::class, 'confirmCollection'])->name('collector.collection.confirm');
+});
+
+Route::middleware(['auth', 'role:admin,collector'])->group(function () {
+    Route::get('/payment-receipts/{payment}', [PaymentReceiptController::class, 'show'])->name('payments.receipt.show');
+    Route::get('/payment-receipts/{payment}/download', [PaymentReceiptController::class, 'download'])->name('payments.receipt.download');
 });
 
 Route::middleware('auth')->group(function () {

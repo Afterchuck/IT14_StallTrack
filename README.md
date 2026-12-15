@@ -10,8 +10,24 @@ requests.
   announcements, reports, and support requests.
 - **Vendor:** view the dashboard, stall and lease details, outstanding bills,
   payment history, notices, and support information; submit payments using
-  GCash or Maya and view receipts.
+  E-Wallet or Maya and view receipts.
 - **Collector:** view assigned rental information and collection details.
+
+## Vendor and Stall Updates
+
+- Admins can import vendors and stalls from CSV using downloadable templates.
+  Vendor imports create vendor accounts; stall numbers are generated during
+  import, and monthly stall rates are calculated from the dimensions and rate
+  per square meter.
+- Vendor and stall management pages include updated forms and workflows for
+  managing those records.
+- Vendors can submit payment details and view submission receipts. Submissions
+  remain pending until Market Administration reviews them.
+- Imported vendor accounts are prompted to set a password the first time they
+  sign in.
+- Vendor and stall demo seeders run only in local and testing environments. The
+  cleanup migration removes matching demo records that have no linked rental,
+  billing, payment, or support history.
 
 Vendor payment submissions remain pending until Market Administration reviews
 them. Use only official payment instructions provided by Market Administration;

@@ -13,9 +13,9 @@
         $contractEnd = $rental?->end_date ?? $vendor?->contract_end_date;
     @endphp
 
-    <div class="mx-auto max-w-[1180px] px-5 py-8 md:px-8 md:py-10">
+    <div class="mx-auto max-w-[1180px] px-4 py-6 sm:px-5 sm:py-8 md:px-8 md:py-10">
         <p class="m-0 text-[10px] font-semibold tracking-[.12em] text-slate-400">{{ $vendor?->stall_number ?: 'PENDING ASSIGNMENT' }} · MUNICIPAL MARKET</p>
-        <section class="mt-2 flex flex-wrap items-start justify-between gap-4">
+        <section class="mt-2 flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-4">
             <div><h1 class="m-0 text-3xl font-bold tracking-tight text-slate-900">Stall &amp; Account Details</h1><p class="mb-0 mt-2 max-w-3xl text-sm text-slate-500">Contract, stall assignment, and vendor contact details currently stored by Market Administration.</p></div>
             <span class="inline-flex items-center gap-2 text-xs text-slate-500"><i class="size-2 rounded-full bg-slate-400"></i>Read-only system record</span>
         </section>

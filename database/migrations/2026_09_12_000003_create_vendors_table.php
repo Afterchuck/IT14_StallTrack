@@ -10,7 +10,8 @@ return new class extends Migration
     {
         Schema::create('vendors', function (Blueprint $table) {
             $table->id();
-            $table->string('name');
+            $table->string('first_name');
+            $table->string('last_name');
             $table->string('stall_number', 20);
             $table->date('contract_until')->nullable();
             $table->string('status')->default('Active');

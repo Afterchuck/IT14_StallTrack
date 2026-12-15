@@ -11,6 +11,11 @@ use App\Models\Rental;
 use App\Models\Stall;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Notifications\CashPaymentSelected;
+use App\Notifications\CollectionRecorded;
+use App\Notifications\EWalletPaymentSubmitted;
+use App\Notifications\RentalBillSent;
+use App\Notifications\VendorPaymentSubmitted;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -21,7 +26,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
@@ -58,12 +63,62 @@ class AuthController extends Controller
         return view('auth.login');
     }
 
+    public function showVendorPasswordSetup(Request $request): View|RedirectResponse
+    {
+        $user = User::query()->find($request->session()->get('vendor_password_setup_user_id'));
+        if (! $user?->must_set_password || $user->role !== 'vendor' || ! $user->vendor()->exists()) {
+            return redirect()->route('login')->withErrors(['email' => 'Enter the email address provided by market administration to begin account setup.']);
+        }
+
+        return view('auth.vendor-password-setup', ['email' => $user->email]);
+    }
+
+    public function completeVendorPasswordSetup(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'password' => ['required', 'string', 'confirmed', Password::min(12), function (string $attribute, mixed $value, \Closure $fail): void {
+                if (is_string($value) && strlen($value) > 72) {
+                    $fail('The password must be no more than 72 bytes.');
+                }
+            }],
+        ]);
+
+        $user = User::query()->find($request->session()->get('vendor_password_setup_user_id'));
+        if (! $user?->must_set_password || $user->role !== 'vendor' || ! $user->vendor()->exists()) {
+            $request->session()->forget('vendor_password_setup_user_id');
+
+            return redirect()->route('login')->withErrors(['email' => 'Your account setup session expired. Enter your email to try again.']);
+        }
+
+        $user->update([
+            'password' => Hash::make($validated['password']),
+            'must_set_password' => false,
+        ]);
+        $request->session()->forget('vendor_password_setup_user_id');
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return redirect()->route('vendor.dashboard')->with('success', 'Your password is ready. Welcome to StallTrack.');
+    }
+
     public function login(Request $request): RedirectResponse
     {
         $credentials = $request->validate([
             'email' => ['required', 'string', 'email', 'max:255'],
-            'password' => ['required', 'string', 'max:1024'],
+            'password' => ['nullable', 'string', 'max:1024'],
         ]);
+
+        $user = User::query()->where('email', strtolower($credentials['email']))->first();
+        if ($user?->must_set_password && $user->role === 'vendor' && $user->vendor()->exists()) {
+            $request->session()->put('vendor_password_setup_user_id', $user->id);
+            $request->session()->regenerate();
+
+            return redirect()->route('vendor.password.setup');
+        }
+
+        if (blank($credentials['password'] ?? null)) {
+            return back()->withErrors(['password' => 'Enter your password to sign in.'])->onlyInput('email');
+        }
 
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
             return back()->withErrors([
@@ -123,7 +178,6 @@ class AuthController extends Controller
             $user = User::create([
                 'first_name' => $validated['first_name'],
                 'last_name' => $validated['last_name'],
-                'name' => $validated['first_name'].' '.$validated['last_name'],
                 'email' => $validated['email'],
                 'mobile_number' => '+63'.$validated['mobile_number'],
                 'password' => Hash::make($validated['password']),
@@ -132,7 +186,8 @@ class AuthController extends Controller
 
             Vendor::create([
                 'user_id' => $user->id,
-                'name' => $user->name,
+                'first_name' => $user->first_name,
+                'last_name' => $user->last_name,
                 'email' => $user->email,
                 'contact_number' => $user->mobile_number,
                 'status' => 'Pending',
@@ -257,8 +312,134 @@ class AuthController extends Controller
             ->orderByDesc('is_default')
             ->orderBy('provider')
             ->get();
+        $proofTargetPayment = $this->paymentAwaitingProof($vendor?->id ?? 0)->first();
 
-        return view('vendor.payment-create', compact('vendor', 'bills', 'paymentChannels'));
+        return view('vendor.payment-create', compact('vendor', 'bills', 'paymentChannels', 'proofTargetPayment'));
+    }
+
+    /**
+     * The vendor's latest pending e-wallet submission that still needs its account details and transaction reference.
+     *
+     * @return Builder<Payment>
+     */
+    private function paymentAwaitingProof(int $vendorId): Builder
+    {
+        return Payment::query()
+            ->where('vendor_id', $vendorId)
+            ->where('status', Payment::STATUS_PENDING_VERIFICATION)
+            ->where('payment_method', '!=', 'Cash')
+            ->whereNull('reference_number')
+            ->latest('id');
+    }
+
+    /**
+     * Save the e-wallet account details, transaction reference and (if needed) receipt.
+     * They are attached to the vendor's latest e-wallet submission still missing a reference; if there is none,
+     * they become a new pending e-wallet submission for the oldest outstanding bill.
+     */
+    public function storeVendorPaymentProof(Request $request): RedirectResponse
+    {
+        $vendor = $this->currentVendor();
+        abort_unless($vendor, 403);
+
+        $targetPayment = $this->paymentAwaitingProof($vendor->id)->first();
+        $isNewSubmission = $targetPayment === null;
+        if ($isNewSubmission && ! Bill::where('vendor_id', $vendor->id)->outstanding()->exists()) {
+            throw ValidationException::withMessages([
+                'amount' => 'All your bills have been paid. There are no outstanding bills to submit a payment for.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'amount' => [Rule::requiredIf($isNewSubmission), 'nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
+            'account_name' => ['required', 'string', 'max:120'],
+            'account_number' => ['required', 'string', 'max:40'],
+            'reference_number' => ['required', 'string', 'max:100'],
+            'proof' => [Rule::requiredIf($isNewSubmission || blank($targetPayment?->proof_path)), 'nullable', 'image', 'mimes:jpg,jpeg,png', 'max:5120'],
+        ]);
+
+        $proofPath = null;
+        if (isset($validated['proof'])) {
+            $proofPath = $validated['proof']->store('vendor-payment-proofs/'.$vendor->id, ['disk' => config('filesystems.payment_proof_disk')]);
+            if (! is_string($proofPath)) {
+                throw ValidationException::withMessages(['proof' => 'The payment proof could not be stored. Please try again.']);
+            }
+        }
+
+        try {
+            [$payment, $replacedProofPath] = DB::transaction(function () use ($validated, $vendor, $proofPath, $isNewSubmission): array {
+                $referenceNumber = trim($validated['reference_number']);
+                $payment = $this->paymentAwaitingProof($vendor->id)->lockForUpdate()->first();
+
+                if (! $payment && ! $isNewSubmission) {
+                    throw ValidationException::withMessages(['reference_number' => 'Your e-wallet payment was already updated. Please open Payment Proof again.']);
+                }
+
+                if (Payment::eWalletReferenceIsTaken($referenceNumber, $payment?->id)) {
+                    throw ValidationException::withMessages(['reference_number' => 'This transaction reference number has already been submitted. Check the reference on your e-wallet receipt.']);
+                }
+
+                if ($payment) {
+                    $replacedProofPath = $proofPath ? $payment->proof_path : null;
+                    $payment->update([
+                        'account_name' => $validated['account_name'],
+                        'account_number' => $validated['account_number'],
+                        'reference_number' => $referenceNumber,
+                        'proof_path' => $proofPath ?? $payment->proof_path,
+                    ]);
+
+                    return [$payment, $replacedProofPath];
+                }
+
+                $bill = Bill::where('vendor_id', $vendor->id)->outstanding()->orderBy('due_date')->orderBy('id')->lockForUpdate()->first();
+                if (! $bill) {
+                    throw ValidationException::withMessages([
+                        'amount' => 'All your bills have been paid. There are no outstanding bills to submit a payment for.',
+                    ]);
+                }
+                if (Bill::cents((string) $validated['amount']) > Bill::cents($bill->balance)) {
+                    throw ValidationException::withMessages(['amount' => 'The amount cannot be more than your bill balance of PHP '.number_format((float) $bill->balance, 2).'.']);
+                }
+
+                $payment = Payment::create([
+                    'vendor_id' => $vendor->id,
+                    'vendor_name' => $vendor->name,
+                    'amount' => Bill::decimal(Bill::cents((string) $validated['amount'])),
+                    'paid_at' => today(),
+                    'payment_method' => PaymentChannel::where('is_enabled', true)->orderByDesc('is_default')->value('provider') ?? 'E-Wallet',
+                    'reference_number' => $referenceNumber,
+                    'account_name' => $validated['account_name'],
+                    'account_number' => $validated['account_number'],
+                    'proof_path' => $proofPath,
+                    'submission_bill_id' => $bill?->id,
+                    'status' => Payment::STATUS_PENDING_VERIFICATION,
+                    'notes' => 'Vendor uploaded e-wallet payment proof for Market Administration review.',
+                ]);
+
+                return [$payment, null];
+            });
+        } catch (\Throwable $exception) {
+            if ($proofPath) {
+                Payment::proofDisk()->delete($proofPath);
+            }
+
+            throw $exception;
+        }
+
+        if ($replacedProofPath) {
+            Payment::proofDisk()->delete($replacedProofPath);
+        }
+        $payment->load('submissionBill');
+        foreach (User::where('role', 'admin')->lazyById() as $admin) {
+            $admin->notify(new VendorPaymentSubmitted($payment));
+        }
+        if ($payment->wasRecentlyCreated) {
+            $vendor->notify(new EWalletPaymentSubmitted($payment));
+        }
+
+        return redirect()->route('vendor.payments')
+            ->with('success', 'Payment proof uploaded. Market Administration will check it before approving your payment.')
+            ->with('submitted_payment_id', $payment->id);
     }
 
     public function showVendorPaymentSubmission(Payment $payment): View
@@ -270,9 +451,13 @@ class AuthController extends Controller
 
     public function showVendorPaymentReceipt(Payment $payment): View
     {
-        abort_unless($payment->vendor_id === $this->currentVendor()?->id && $payment->status === 'Paid', 404);
+        abort_unless($payment->vendor_id === $this->currentVendor()?->id && $payment->hasOfficialReceipt(), 404);
 
-        return view('vendor.payment-receipt', ['payment' => $payment->load(['bill', 'recorder', 'submissionBill'])]);
+        if ($payment->receipt_viewed_at === null) {
+            $payment->update(['receipt_viewed_at' => now()]);
+        }
+
+        return view('vendor.payment-receipt', ['payment' => $payment->load(['bill', 'recorder', 'submissionBill', 'vendor'])]);
     }
 
     public function vendorPayments(Request $request): View
@@ -349,36 +534,62 @@ class AuthController extends Controller
             'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'payment_method' => ['required', 'string', Rule::in(['Cash', ...$eWalletProviders])],
-            'reference_number' => [Rule::requiredIf(fn (): bool => in_array($request->input('payment_method'), $eWalletProviders, true)), 'nullable', 'string', 'max:100'],
-            'proof' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'proof' => ['nullable', 'image', 'mimes:jpg,jpeg,png', 'max:5120'],
             'confirmed' => ['accepted'],
         ]);
 
         $vendor = $this->currentVendor();
         abort_unless($vendor, 403);
 
-        $proofPath = isset($validated['proof'])
-            ? $validated['proof']->store('vendor-payment-proofs/'.$vendor->id, 'local')
-            : null;
-
+        $proofPath = null;
         try {
-            $payment = DB::transaction(function () use ($validated, $vendor, $proofPath): Payment {
-                $bill = Bill::where('vendor_id', $vendor->id)->outstanding()->lockForUpdate()->findOrFail($validated['bill_id']);
+            if (isset($validated['proof'])) {
+                $proofPath = $validated['proof']->store('vendor-payment-proofs/'.$vendor->id, ['disk' => config('filesystems.payment_proof_disk')]);
 
-                if (Bill::cents((string) $validated['amount']) > Bill::cents($bill->balance)) {
-                    throw ValidationException::withMessages(['amount' => 'The submitted amount cannot be more than the bill balance.']);
+                if (! is_string($proofPath)) {
+                    throw new \RuntimeException('The payment proof could not be stored.');
                 }
+            }
+
+            $payment = DB::transaction(function () use ($validated, $vendor, $proofPath): Payment {
+                $bill = null;
+
+                if ($validated['bill_id'] ?? null) {
+                    $bill = Bill::where('vendor_id', $vendor->id)->lockForUpdate()->findOrFail($validated['bill_id']);
+
+                    if (Bill::cents($bill->balance) <= 0) {
+                        throw ValidationException::withMessages(['bill_id' => 'This billing period is already fully paid. No further payment is needed.']);
+                    }
+
+                    if (Bill::cents((string) $validated['amount']) > Bill::cents($bill->balance)) {
+                        throw ValidationException::withMessages(['amount' => 'The submitted amount cannot be more than the bill balance.']);
+                    }
+
+                    if ($validated['payment_method'] === 'Cash'
+                        && Payment::where('vendor_id', $vendor->id)
+                            ->where('submission_bill_id', $bill->id)
+                            ->where('payment_method', 'Cash')
+                            ->where('status', 'Recorded')
+                            ->exists()) {
+                        throw ValidationException::withMessages(['bill_id' => 'A cash payment for this bill is already awaiting collection.']);
+                    }
+                }
+
+                $amountCents = Bill::cents((string) $validated['amount']);
+                $amountReceivedCents = $validated['payment_method'] === 'Cash' ? $amountCents : null;
 
                 return Payment::create([
                     'vendor_id' => $vendor->id,
                     'vendor_name' => $vendor->name,
-                    'amount' => Bill::decimal(Bill::cents((string) $validated['amount'])),
+                    'amount' => Bill::decimal($amountCents),
+                    'amount_received' => $amountReceivedCents === null ? null : Bill::decimal($amountReceivedCents),
+                    'change_amount' => $amountReceivedCents === null ? null : Bill::decimal(max(0, $amountReceivedCents - $amountCents)),
+                    'remaining_balance' => $amountReceivedCents === null ? null : Bill::decimal(max(0, $amountCents - $amountReceivedCents)),
                     'paid_at' => $validated['paid_at'],
                     'payment_method' => $validated['payment_method'],
-                    'reference_number' => $validated['reference_number'] ?? null,
                     'proof_path' => $proofPath,
-                    'submission_bill_id' => $bill->id,
-                    'status' => 'Recorded',
+                    'submission_bill_id' => $bill?->id,
+                    'status' => $validated['payment_method'] === 'Cash' ? 'Recorded' : 'Pending Verification',
                     'notes' => $validated['payment_method'] === 'Cash'
                         ? 'Vendor will pay cash to Market Administration for confirmation.'
                         : 'Vendor submitted this e-wallet payment for Market Administration review.',
@@ -386,13 +597,27 @@ class AuthController extends Controller
             });
         } catch (\Throwable $exception) {
             if ($proofPath) {
-                Storage::disk('local')->delete($proofPath);
+                Payment::proofDisk()->delete($proofPath);
             }
 
             throw $exception;
         }
 
-        return redirect()->route('vendor.payment.submitted', $payment);
+        $payment->load('submissionBill');
+
+        foreach (User::where('role', 'admin')->lazyById() as $admin) {
+            $admin->notify(new VendorPaymentSubmitted($payment));
+        }
+
+        if ($payment->payment_method === 'Cash') {
+            foreach (User::where('role', 'collector')->lazyById() as $collector) {
+                $collector->notify(new CashPaymentSelected($payment));
+            }
+        } else {
+            $vendor->notify(new EWalletPaymentSubmitted($payment));
+        }
+
+        return redirect()->route('vendor.payment.submitted', $payment)->with('submitted_payment_id', $payment->id);
     }
 
     public function createVendor(): View
@@ -434,7 +659,8 @@ class AuthController extends Controller
     public function updateVendor(Request $request, Vendor $vendor): RedirectResponse
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'first_name' => ['required', 'string', 'max:255'],
+            'last_name' => ['required', 'string', 'max:255'],
             'stall_number' => ['nullable', 'string', 'max:20', 'exists:stalls,stall_number'],
             'contact_number' => ['nullable', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:255', 'unique:vendors,email,'.$vendor->id],
@@ -473,7 +699,8 @@ class AuthController extends Controller
             $vendor->update([...$validated, 'contract_until' => $validated['contract_end_date']]);
             Payment::where('vendor_id', $vendor->id)->update(['vendor_name' => $vendor->name]);
 
-            $vendor->user()->where('role', 'vendor')->update(['name' => $vendor->name]);
+            $vendorUser = $vendor->user()->where('role', 'vendor')->first();
+            $vendorUser?->update(['first_name' => $vendor->first_name, 'last_name' => $vendor->last_name]);
 
             if ($oldStallNumber && $oldStallNumber !== $vendor->stall_number) {
                 if (! Vendor::where('stall_number', $oldStallNumber)->where('id', '!=', $vendor->id)->where('status', 'Active')->exists()) {
@@ -552,7 +779,7 @@ class AuthController extends Controller
                 ]);
             }
 
-            if ($vendor->bills()->exists() || $vendor->payments()->exists() || $vendor->rentals()->exists()) {
+            if ($vendor->rentals()->exists() || $vendor->payments()->exists() || $vendor->bills()->exists()) {
                 throw ValidationException::withMessages([
                     'vendor' => 'This vendor has rental or payment history and cannot be deleted. Set the vendor to inactive instead.',
                 ]);
@@ -585,16 +812,37 @@ class AuthController extends Controller
         abort_unless($request->user()->role === 'admin', 403);
         abort_unless($payment->vendor_id === $vendor->id, 404);
 
-        DB::transaction(function () use ($payment, $vendor): void {
+        $bill = DB::transaction(function () use ($payment, $vendor): Bill {
             $payment = Payment::lockForUpdate()->findOrFail($payment->id);
-            if ($payment->bill_id || $payment->status === 'Reversed') {
-                throw ValidationException::withMessages(['payment' => 'Use the bill payment history to manage this receipt. Reversed payments cannot be marked paid again.']);
+            if ($payment->bill_id || $payment->status !== 'Recorded') {
+                throw ValidationException::withMessages(['payment' => $payment->status === Payment::STATUS_PENDING_VERIFICATION
+                    ? 'Review e-wallet payments on the E-Wallet payment review page.'
+                    : 'Use the bill payment history to manage this receipt. Only unconfirmed payments can be marked paid.']);
             }
-            $payment->update(['status' => 'Paid', 'recorded_by' => auth()->id()]);
-            $this->recordActivity('updated', $vendor, "Marked payment {$payment->receipt_number} as paid.");
+
+            $bill = Bill::where('vendor_id', $vendor->id)->outstanding()
+                ->when($payment->submission_bill_id, fn ($bills) => $bills->whereKey($payment->submission_bill_id))
+                ->orderBy('due_date')->orderBy('id')
+                ->lockForUpdate()
+                ->first();
+            if (! $bill) {
+                throw ValidationException::withMessages(['payment' => 'There is no outstanding bill for this payment. Create or send the bill first, then mark the payment as paid.']);
+            }
+            if (Bill::cents((string) $payment->amount) > Bill::cents($bill->balance)) {
+                throw ValidationException::withMessages(['payment' => 'This payment is larger than the remaining balance of PHP '.number_format((float) $bill->balance, 2).' on bill #'.$bill->id.'.']);
+            }
+
+            $payment->update(['status' => Payment::STATUS_APPROVED, 'bill_id' => $bill->id, 'recorded_by' => auth()->id()]);
+            $bill->syncPaidAmount();
+            $this->recordActivity('updated', $vendor, "Marked payment {$payment->receipt_number} as paid and applied it to bill #{$bill->id}.");
+
+            return $bill;
         });
 
-        return redirect()->route('vendors.show', $vendor)->with('success', 'Payment marked as paid.');
+        $payment->refresh()->load(['bill', 'vendor']);
+        $payment->vendor?->notify(new CollectionRecorded($payment, $payment->payment_method ?: 'Payment'));
+
+        return redirect()->route('vendors.show', $vendor)->with('success', 'Payment marked as paid. Remaining balance on bill #'.$bill->id.': PHP '.number_format((float) $bill->balance, 2).'.');
     }
 
     public function vendors(Request $request): View|JsonResponse
@@ -609,7 +857,8 @@ class AuthController extends Controller
 
         if ($search !== '') {
             $query->where(function ($vendorQuery) use ($search): void {
-                $vendorQuery->where('name', 'like', "%{$search}%")
+                $vendorQuery->where('first_name', 'like', "%{$search}%")
+                    ->orWhere('last_name', 'like', "%{$search}%")
                     ->orWhere('market_section', 'like', "%{$search}%")
                     ->orWhere('stall_number', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%");
@@ -624,7 +873,7 @@ class AuthController extends Controller
             $query->where('status', $request->input('contract_status'));
         }
 
-        $vendors = $query->paginate(4)->withQueryString();
+        $vendors = $query->paginate(10)->withQueryString();
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -646,7 +895,12 @@ class AuthController extends Controller
             ]);
         }
 
-        $vendors->getCollection()->loadCount(['bills', 'payments', 'rentals']);
+        $vendors->getCollection()->loadCount([
+            'bills',
+            'payments',
+            'rentals',
+            'rentals as active_rentals_count' => fn ($rentals) => $rentals->active(),
+        ]);
 
         return view('admin.vendors.index', [
             'vendors' => $vendors,
@@ -665,7 +919,10 @@ class AuthController extends Controller
         ]);
         $query = Stall::query()
             ->addSelect(['assigned_vendor_name' => Vendor::query()
-                ->select('name')
+                ->selectRaw(match (DB::connection()->getDriverName()) {
+                    'sqlite' => "TRIM(first_name || ' ' || last_name)",
+                    default => "TRIM(CONCAT(first_name, ' ', last_name))",
+                })
                 ->whereColumn('vendors.stall_number', 'stalls.stall_number')
                 ->latest('id')
                 ->limit(1)])
@@ -721,6 +978,100 @@ class AuthController extends Controller
         return redirect()->route('stalls')->with('success', "Stall {$stall->stall_number} registered successfully.");
     }
 
+    public function stallImportTemplate(): StreamedResponse
+    {
+        $headers = ['Market Section', 'Location/Building', 'Stall Type', 'Length', 'Width', 'Rate per square meter', 'Initial Status'];
+
+        return response()->streamDownload(function () use ($headers): void {
+            $output = fopen('php://output', 'w');
+            fputcsv($output, $headers);
+            fclose($output);
+        }, 'stall-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function importStalls(Request $request): RedirectResponse
+    {
+        $request->validate(['stall_file' => ['required', 'file', 'mimes:csv,txt', 'max:10240']]);
+        $handle = fopen($request->file('stall_file')->getRealPath(), 'r');
+        $headers = fgetcsv($handle);
+        $expectedHeaders = ['market section', 'location/building', 'stall type', 'length', 'width', 'rate per square meter', 'initial status'];
+        $fieldNames = ['market_section', 'location', 'stall_type', 'length_m', 'width_m', 'rate_per_sqm', 'status'];
+
+        if (! is_array($headers)) {
+            fclose($handle);
+            throw ValidationException::withMessages(['stall_file' => 'The CSV file is empty or invalid.']);
+        }
+
+        $headers = array_map(fn ($header): string => strtolower(trim((string) $header)), $headers);
+        $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
+        if ($headers !== $expectedHeaders) {
+            fclose($handle);
+            throw ValidationException::withMessages(['stall_file' => 'The CSV columns must be exactly: '.implode(', ', $expectedHeaders).'. Download the template for the correct format.']);
+        }
+
+        $rows = [];
+        $importErrors = [];
+        $lineNumber = 1;
+        while (($values = fgetcsv($handle)) !== false) {
+            $lineNumber++;
+            if (count(array_filter($values, fn ($value): bool => trim((string) $value) !== '')) === 0) {
+                continue;
+            }
+            if (count($values) > count($headers)) {
+                $importErrors[] = ['row' => $lineNumber, 'reason' => 'more columns than the header'];
+
+                continue;
+            }
+            $rows[] = ['line' => $lineNumber, 'data' => array_combine($fieldNames, array_pad(array_slice($values, 0, count($fieldNames)), count($fieldNames), ''))];
+        }
+        fclose($handle);
+
+        if ($rows === []) {
+            throw ValidationException::withMessages(['stall_file' => 'The CSV has no stall rows to import.']);
+        }
+
+        $validRows = [];
+        foreach ($rows as $entry) {
+            $row = $entry['data'];
+            $row = array_map(fn ($value) => trim((string) $value) === '' ? null : trim((string) $value), $row);
+            $validator = Validator::make($row, [
+                'market_section' => ['required', 'string', 'max:100'],
+                'location' => ['nullable', 'string', 'max:255'],
+                'stall_type' => ['nullable', 'string', 'max:50'],
+                'length_m' => ['required', 'numeric', 'min:0.01', 'max:999999.99'],
+                'width_m' => ['required', 'numeric', 'min:0.01', 'max:999999.99'],
+                'rate_per_sqm' => ['required', 'numeric', 'min:0', 'max:99999999.99'],
+                'status' => ['required', 'in:Available,Occupied,Inactive'],
+            ]);
+
+            if ($validator->fails()) {
+                $importErrors[] = ['row' => $entry['line'], 'reason' => $validator->errors()->first()];
+
+                continue;
+            }
+            $row['stall_number'] = null;
+            $validRows[] = $this->calculateStallRate($row);
+        }
+
+        if ($validRows === []) {
+            return redirect()->route('stalls')->with('error', 'No rows could be imported.');
+        }
+
+        DB::transaction(function () use ($validRows): void {
+            foreach ($validRows as $row) {
+                $stall = $this->createStallWithUniqueNumber($row);
+                $this->recordActivity('created', $stall, "Imported stall {$stall->stall_number}.");
+            }
+        });
+
+        $message = count($validRows).' stalls imported successfully.';
+        if ($importErrors !== []) {
+            $message .= ' '.count($importErrors).' row(s) skipped.';
+        }
+
+        return redirect()->route('stalls')->with('success', $message)->with('import_errors', $importErrors);
+    }
+
     /**
      * @param  array<string, mixed>  $attributes
      */
@@ -771,8 +1122,9 @@ class AuthController extends Controller
             $isAssignedToVendor = Vendor::query()
                 ->where('stall_number', $lockedStall->stall_number)
                 ->exists();
+            $hasActiveRental = $lockedStall->rentals()->active()->exists();
 
-            if ($validated['status'] === 'Available' && $isAssignedToVendor) {
+            if ($validated['status'] === 'Available' && ($isAssignedToVendor || $hasActiveRental)) {
                 throw ValidationException::withMessages([
                     'status' => 'Unassign the vendor from this stall before setting it to available.',
                 ]);
@@ -841,7 +1193,7 @@ class AuthController extends Controller
             $search = trim((string) $request->input('search'));
             $query->where(function ($rentalQuery) use ($search): void {
                 $rentalQuery->where('contract_number', 'like', "%{$search}%")
-                    ->orWhereHas('vendor', fn ($vendorQuery) => $vendorQuery->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('vendor', fn ($vendorQuery) => $vendorQuery->where('first_name', 'like', "%{$search}%")->orWhere('last_name', 'like', "%{$search}%"))
                     ->orWhereHas('stall', fn ($stallQuery) => $stallQuery->where('stall_number', 'like', "%{$search}%"));
             });
         }
@@ -860,8 +1212,8 @@ class AuthController extends Controller
             'rentals' => $query->paginate(10)->withQueryString(),
             'rentalCounts' => $rentalCounts,
             'expiringSoonCount' => Rental::expiringSoon()->count(),
-            'vendors' => Vendor::whereDoesntHave('rentals', fn ($query) => $query->active())->orderBy('name')->get(),
-            'allVendors' => Vendor::orderBy('name')->get(),
+            'vendors' => Vendor::whereDoesntHave('rentals', fn ($query) => $query->active())->orderBy('last_name')->orderBy('first_name')->get(),
+            'allVendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get(),
             'stalls' => Stall::orderBy('stall_number')->get(),
             'availableStalls' => Stall::where('status', 'Available')
                 ->whereDoesntHave('rentals', fn ($query) => $query->active())
@@ -879,18 +1231,37 @@ class AuthController extends Controller
             'rent_amount' => ['required', 'numeric', 'min:0'],
             'billing_cycle' => ['required', 'in:Monthly,Quarterly,Bi-weekly,Weekly'],
             'status' => ['required', 'in:Active,Inactive,Pending'],
+            'send_initial_bill' => ['nullable', 'boolean'],
+            'initial_bill_due_date' => ['nullable', 'required_if:send_initial_bill,1', 'date', 'after_or_equal:start_date'],
         ]);
 
-        $rental = DB::transaction(function () use ($validated): Rental {
-            $stall = Stall::query()->lockForUpdate()->findOrFail($validated['stall_id']);
-            $vendor = Vendor::query()->lockForUpdate()->findOrFail($validated['vendor_id']);
+        $sendInitialBill = $request->boolean('send_initial_bill');
+        $rentalData = collect($validated)->only([
+            'vendor_id', 'stall_id', 'start_date', 'end_date', 'rent_amount', 'billing_cycle', 'status',
+        ])->all();
+
+        [$rental, $initialBill] = DB::transaction(function () use ($rentalData, $validated, $sendInitialBill, $request): array {
+            if ($sendInitialBill && $rentalData['status'] !== 'Active') {
+                throw ValidationException::withMessages([
+                    'send_initial_bill' => 'Only active rental contracts can send a bill to the vendor.',
+                ]);
+            }
+
+            if ($sendInitialBill && (float) $rentalData['rent_amount'] <= 0) {
+                throw ValidationException::withMessages([
+                    'rent_amount' => 'Set a positive rental rate before sending the first bill.',
+                ]);
+            }
+
+            $stall = Stall::query()->lockForUpdate()->findOrFail($rentalData['stall_id']);
+            $vendor = Vendor::query()->lockForUpdate()->findOrFail($rentalData['vendor_id']);
 
             $this->ensureStallAvailable($stall);
             $this->ensureVendorHasNoActiveRental($vendor);
 
-            $rental = Rental::create($validated);
+            $rental = Rental::create($rentalData);
 
-            if ($validated['status'] === 'Active') {
+            if ($rentalData['status'] === 'Active') {
                 $stall->update([
                     'status' => 'Occupied',
                 ]);
@@ -898,21 +1269,68 @@ class AuthController extends Controller
                 $vendor->update([
                     'stall_number' => $stall->stall_number,
                     'market_section' => $stall->market_section,
-                    'monthly_rent' => $validated['rent_amount'],
-                    'billing_cycle' => $validated['billing_cycle'],
-                    'contract_start_date' => $validated['start_date'],
-                    'contract_end_date' => $validated['end_date'],
-                    'contract_until' => $validated['end_date'],
+                    'monthly_rent' => $rentalData['rent_amount'],
+                    'billing_cycle' => $rentalData['billing_cycle'],
+                    'contract_start_date' => $rentalData['start_date'],
+                    'contract_end_date' => $rentalData['end_date'],
+                    'contract_until' => $rentalData['end_date'],
                     'status' => 'Active',
                 ]);
             }
 
-            return $rental;
+            if (! $sendInitialBill) {
+                return [$rental, null];
+            }
+
+            $period = $rental->billingPeriod($rentalData['start_date']);
+            if ($period['partial']) {
+                throw ValidationException::withMessages([
+                    'end_date' => 'The contract must cover one complete billing period before its first bill can be sent.',
+                ]);
+            }
+
+            if (Bill::overlappingPeriod($vendor->id, $rental->id, $stall->stall_number, $period['start']->toDateString(), $period['end']->toDateString())->exists()) {
+                throw ValidationException::withMessages([
+                    'start_date' => 'A bill already covers this stall for the first billing period. Leave "send first bill" unchecked or adjust the start date.',
+                ]);
+            }
+
+            $dueDate = Carbon::parse($validated['initial_bill_due_date'])->startOfDay();
+            $rental->billing_due_days = $period['start']->diffInDays($dueDate);
+            $rental->save();
+
+            $bill = Bill::create([
+                'vendor_id' => $vendor->id,
+                'rental_id' => $rental->id,
+                'vendor_name' => $vendor->name,
+                'stall_number' => $stall->stall_number,
+                'contract_number' => $rental->contract_number,
+                'period_start' => $period['start'],
+                'period_end' => $period['end'],
+                'due_date' => $dueDate,
+                'amount' => $rental->rent_amount,
+                'paid_amount' => '0.00',
+                'created_by' => $request->user()->id,
+                'sent_at' => now(),
+            ]);
+
+            $vendor->notify(new RentalBillSent($bill));
+
+            return [$rental, $bill];
         });
 
         $this->recordActivity('created', $rental, "Created rental contract {$rental->contract_number}.");
 
-        return redirect()->route('rentals')->with('success', "Rental contract {$rental->contract_number} executed successfully.");
+        if ($initialBill) {
+            $this->recordActivity('bill_sent', $initialBill, "Sent initial bill #{$initialBill->id} for rental contract {$rental->contract_number}.");
+        }
+
+        $message = "Rental contract {$rental->contract_number} executed successfully.";
+        if ($initialBill) {
+            $message .= ' The first bill was sent to the vendor portal.';
+        }
+
+        return redirect()->route('rentals')->with('success', $message);
     }
 
     public function updateRental(Request $request, Rental $rental): RedirectResponse
@@ -1000,7 +1418,8 @@ class AuthController extends Controller
     public function storeVendor(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'first_name' => ['required', 'string', 'max:255'],
+            'last_name' => ['required', 'string', 'max:255'],
             'contact_number' => ['nullable', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:255'],
             'residential_address' => ['nullable', 'string', 'max:1000'],
@@ -1024,6 +1443,129 @@ class AuthController extends Controller
         return redirect()->route('vendors.index')->with('success', "Vendor {$vendor->name} added successfully.");
     }
 
+    public function vendorImportTemplate(): StreamedResponse
+    {
+        $headers = ['first_name', 'last_name', 'email', 'mobile_number'];
+
+        return response()->streamDownload(function () use ($headers): void {
+            $output = fopen('php://output', 'w');
+            fputcsv($output, $headers);
+            fclose($output);
+        }, 'vendor-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function importVendors(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'vendor_file' => ['required', 'file', 'mimes:csv,txt', 'max:10240'],
+        ]);
+
+        $handle = fopen($request->file('vendor_file')->getRealPath(), 'r');
+        $headers = fgetcsv($handle);
+        $expectedHeaders = ['first_name', 'last_name', 'email', 'mobile_number'];
+
+        if (! is_array($headers)) {
+            fclose($handle);
+            throw ValidationException::withMessages(['vendor_file' => 'The CSV file is empty or invalid.']);
+        }
+
+        $headers = array_map(fn ($header): string => strtolower(trim((string) $header)), $headers);
+        $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
+        if ($headers !== $expectedHeaders) {
+            fclose($handle);
+            throw ValidationException::withMessages(['vendor_file' => 'The CSV columns must be exactly: '.implode(', ', $expectedHeaders).'. Download the template for the correct format.']);
+        }
+
+        $rows = [];
+        $importErrors = [];
+        $lineNumber = 1;
+        while (($values = fgetcsv($handle)) !== false) {
+            $lineNumber++;
+            if (count(array_filter($values, fn ($value): bool => trim((string) $value) !== '')) === 0) {
+                continue;
+            }
+            if (count($values) > count($headers)) {
+                $importErrors[] = ['row' => $lineNumber, 'reason' => 'more columns than the header'];
+
+                continue;
+            }
+            $rows[] = ['line' => $lineNumber, 'data' => array_combine($headers, array_pad(array_slice($values, 0, count($headers)), count($headers), ''))];
+        }
+        fclose($handle);
+
+        if ($rows === []) {
+            throw ValidationException::withMessages(['vendor_file' => 'The CSV has no vendor rows to import.']);
+        }
+
+        $emails = [];
+        $validRows = [];
+        foreach ($rows as $entry) {
+            $row = $entry['data'];
+            $row = array_map(fn ($value) => trim((string) $value) === '' ? null : trim((string) $value), $row);
+            $row['email'] = strtolower((string) $row['email']);
+            $validator = Validator::make($row, [
+                'first_name' => ['required', 'string', 'max:255'],
+                'last_name' => ['required', 'string', 'max:255'],
+                'email' => ['required', 'email', 'max:255'],
+                'mobile_number' => ['required', 'regex:/^[0-9]{10}$/'],
+            ]);
+
+            if ($validator->fails()) {
+                $importErrors[] = ['row' => $entry['line'], 'reason' => $validator->errors()->first()];
+
+                continue;
+            }
+            if (in_array($row['email'], $emails, true)) {
+                $importErrors[] = ['row' => $entry['line'], 'reason' => 'duplicate email in this file'];
+
+                continue;
+            }
+            if (User::query()->whereRaw('LOWER(email) = ?', [$row['email']])->exists()
+                || Vendor::query()->whereRaw('LOWER(email) = ?', [$row['email']])->exists()) {
+                $importErrors[] = ['row' => $entry['line'], 'reason' => 'email is already assigned to an account or vendor'];
+
+                continue;
+            }
+            $emails[] = $row['email'];
+            $validRows[] = $row;
+        }
+
+        if ($validRows === []) {
+            return redirect()->route('vendors.index')->with('error', 'No rows could be imported.');
+        }
+
+        DB::transaction(function () use ($validRows): void {
+            foreach ($validRows as $row) {
+                $user = User::create([
+                    'first_name' => $row['first_name'],
+                    'last_name' => $row['last_name'],
+                    'email' => $row['email'],
+                    'mobile_number' => '+63'.$row['mobile_number'],
+                    'password' => bin2hex(random_bytes(32)),
+                    'must_set_password' => true,
+                    'role' => 'vendor',
+                ]);
+
+                Vendor::create([
+                    'user_id' => $user->id,
+                    'first_name' => $row['first_name'],
+                    'last_name' => $row['last_name'],
+                    'email' => $row['email'],
+                    'contact_number' => '+63'.$row['mobile_number'],
+                    'status' => 'Active',
+                    'approval_status' => 'Approved',
+                ]);
+            }
+        });
+
+        $message = count($validRows).' vendors imported successfully.';
+        if ($importErrors !== []) {
+            $message .= ' '.count($importErrors).' row(s) skipped.';
+        }
+
+        return redirect()->route('vendors.index')->with('success', $message)->with('import_errors', $importErrors);
+    }
+
     public function payments(): View
     {
         return view('admin.payments.index', ['payments' => Payment::latest('paid_at')->get(), 'active' => 'payments']);
@@ -1031,7 +1573,7 @@ class AuthController extends Controller
 
     public function createPayment(): View
     {
-        return view('admin.payments.create', ['vendors' => Vendor::orderBy('name')->get()]);
+        return view('admin.payments.create', ['vendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get()]);
     }
 
     public function storePayment(Request $request): RedirectResponse
@@ -1102,15 +1644,15 @@ class AuthController extends Controller
             ->groupBy(fn (Payment $payment): string => $payment->paid_at->format('Y-m-d'))
             ->map(fn ($dayPayments): array => [
                 'cash' => (float) $dayPayments->where('payment_method', 'Cash')->sum('amount'),
-                'digital' => (float) $dayPayments->whereIn('payment_method', ['Bank transfer', 'GCash', 'Maya'])->sum('amount'),
-                'other' => (float) $dayPayments->reject(fn (Payment $payment): bool => in_array($payment->payment_method, ['Cash', 'Bank transfer', 'GCash', 'Maya'], true))->sum('amount'),
+                'digital' => (float) $dayPayments->whereIn('payment_method', ['Bank transfer', 'E-Wallet', 'Maya'])->sum('amount'),
+                'other' => (float) $dayPayments->reject(fn (Payment $payment): bool => in_array($payment->payment_method, ['Cash', 'Bank transfer', 'E-Wallet', 'Maya'], true))->sum('amount'),
             ]);
         $activity = ActivityLog::with('user')
             ->when($request->filled('search'), fn ($query) => $query->where(function ($logs) use ($request): void {
                 $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($request->input('search'))).'%';
                 $logs->whereRaw("description LIKE ? ESCAPE '!'", [$term])
                     ->orWhereRaw("action LIKE ? ESCAPE '!'", [$term])
-                    ->orWhereHas('user', fn ($users) => $users->whereRaw("name LIKE ? ESCAPE '!'", [$term]));
+                    ->orWhereHas('user', fn ($users) => $users->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term]));
             }))
             ->when($request->filled('action'), fn ($query) => $query->where('action', $request->input('action')))
             ->when($request->filled('from'), fn ($query) => $query->whereDate('created_at', '>=', $request->input('from')))
@@ -1130,8 +1672,8 @@ class AuthController extends Controller
             ],
             'paidIncome' => $payments->sum('amount'),
             'cashCollected' => $payments->where('payment_method', 'Cash')->sum('amount'),
-            'digitalCollected' => $payments->whereIn('payment_method', ['Bank transfer', 'GCash', 'Maya'])->sum('amount'),
-            'otherCollected' => $payments->reject(fn (Payment $payment): bool => in_array($payment->payment_method, ['Cash', 'Bank transfer', 'GCash', 'Maya'], true))->sum('amount'),
+            'digitalCollected' => $payments->whereIn('payment_method', ['Bank transfer', 'E-Wallet', 'Maya'])->sum('amount'),
+            'otherCollected' => $payments->reject(fn (Payment $payment): bool => in_array($payment->payment_method, ['Cash', 'Bank transfer', 'E-Wallet', 'Maya'], true))->sum('amount'),
             'outstandingBalance' => (clone $bills)->sum('amount') - (clone $bills)->sum('paid_amount'),
             'sections' => Stall::distinct()->orderBy('market_section')->pluck('market_section'),
             'actions' => ActivityLog::distinct()->orderBy('action')->pluck('action'),
@@ -1287,6 +1829,7 @@ class AuthController extends Controller
                 $query->where(function (Builder $payments) use ($search): void {
                     $payments->where('receipt_number', 'like', '%'.$search.'%')
                         ->orWhere('reference_number', 'like', '%'.$search.'%')
+                        ->orWhere('stalltrack_reference', 'like', '%'.$search.'%')
                         ->orWhereHas('bill', fn (Builder $bills): Builder => $bills->where('period_start', 'like', '%'.$search.'%')
                             ->orWhere('period_end', 'like', '%'.$search.'%'));
                 });
