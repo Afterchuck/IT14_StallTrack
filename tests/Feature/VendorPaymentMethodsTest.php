@@ -174,7 +174,6 @@ class VendorPaymentMethodsTest extends TestCase
         $this->get(route('vendor.payment.create'))->assertOk()->assertSee('This proof will be added to your E-Wallet payment of PHP 500.00');
         $this->post(route('vendor.payment.proof.store'), [
             'account_name' => 'Vendor Account',
-            'account_number' => '09171234567',
             'reference_number' => 'EWALLET-NO-BILL',
             'proof' => UploadedFile::fake()->image('payment.png'),
         ])->assertRedirect(route('vendor.payments'));
@@ -185,7 +184,7 @@ class VendorPaymentMethodsTest extends TestCase
             'payment_method' => 'E-Wallet',
             'reference_number' => 'EWALLET-NO-BILL',
             'account_name' => 'Vendor Account',
-            'account_number' => '09171234567',
+            'account_number' => null,
             'submission_bill_id' => null,
             'status' => 'Pending Verification',
         ]);
