@@ -72,7 +72,7 @@
                 <h2>Upcoming &amp; outstanding payments</h2>
                 <p>Full and partial payments are recorded against a specific bill.</p>
             </div>
-            <a href="{{ route('payments') }}">{{ $dueToday }} due today Â· View all bills</a>
+            <a href="{{ route('payments') }}">{{ $dueToday }} due today· View all bills</a>
         </div>
         <x-bill-table :bills="$outstandingBills" :manage="true" />
         @if ($outstandingBills->isEmpty())

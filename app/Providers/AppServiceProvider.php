@@ -29,7 +29,13 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         View::composer('components.layouts.admin', function (\Illuminate\View\View $view): void {
-            $view->with('unreadSupportCount', auth()->user()?->unreadNotifications()->whereIn('type', [SupportRequestSubmitted::class, SupportMessageReceived::class, VendorPaymentSubmitted::class])->count() ?? 0);
+            $admin = auth()->user();
+            $notificationTypes = [SupportRequestSubmitted::class, SupportMessageReceived::class, VendorPaymentSubmitted::class];
+
+            $view->with([
+                'unreadSupportCount' => $admin?->unreadNotifications()->whereIn('type', $notificationTypes)->count() ?? 0,
+                'latestAdminNotifications' => $admin?->notifications()->whereIn('type', $notificationTypes)->latest()->limit(5)->get() ?? collect(),
+            ]);
         });
         RateLimiter::for('login', function (Request $request): array {
             $email = is_string($request->input('email')) ? mb_strtolower(trim($request->input('email'))) : '';

@@ -25,6 +25,16 @@ class AdminSupportController extends Controller
     }
 
     /**
+     * Remove admin inbox notifications without changing their related payments or support requests.
+     */
+    public function clear(Request $request): RedirectResponse
+    {
+        $request->user()->notifications()->whereIn('type', [SupportRequestSubmitted::class, SupportMessageReceived::class, VendorPaymentSubmitted::class])->delete();
+
+        return redirect()->back()->with('success', 'Notifications cleared. Related payments and support requests were not changed.');
+    }
+
+    /**
      * Mark an owned admin notification as read, then send staff to the record that needs attention.
      */
     public function read(Request $request, string $notification): RedirectResponse

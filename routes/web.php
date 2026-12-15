@@ -45,6 +45,7 @@ Route::middleware('guest')->group(function () {
 // Admin routes own market records, contracts, bills, payment review, and reports.
 Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin-notifications', [AdminSupportController::class, 'index'])->name('admin.notifications');
+    Route::post('/admin-notifications/clear', [AdminSupportController::class, 'clear'])->name('admin.notifications.clear');
     Route::post('/admin-notifications/{notification}/read', [AdminSupportController::class, 'read'])->name('admin.notifications.read');
     Route::get('/support-requests/{supportRequest}', [AdminSupportController::class, 'show'])->name('admin.support.show');
     Route::patch('/support-requests/{supportRequest}', [AdminSupportController::class, 'update'])->name('admin.support.update');

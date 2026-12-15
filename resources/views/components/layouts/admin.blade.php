@@ -23,9 +23,50 @@
             <a @class(['rounded-md px-4 py-2.5 text-sm font-medium text-slate-300 no-underline transition hover:bg-white/10 hover:text-white', 'bg-[#087e69] text-white' => ($active ?? '') === 'announcements']) href="{{ route('announcements') }}">Announcements</a>
         </nav>
 
-        <a href="{{ route('admin.notifications') }}" class="ml-auto flex items-center gap-2 rounded-md px-3 py-2 text-sm text-white hover:bg-white/10" aria-label="Notifications, {{ $unreadSupportCount }} unread">
-            Notifications <span class="rounded-full bg-[#087e69] px-2 py-0.5">{{ $unreadSupportCount }}</span>
-        </a>
+        <details class="relative ml-auto" id="admin-notification-menu">
+            <summary id="admin-notification-toggle" class="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm text-white hover:bg-white/10" aria-label="Notifications, {{ $unreadSupportCount }} unread">
+                Notifications
+                <span class="min-w-6 rounded-full bg-[#087e69] px-2 py-0.5 text-center text-xs">{{ $unreadSupportCount }}</span>
+            </summary>
+            <section class="absolute top-[calc(100%+10px)] right-0 z-50 w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-slate-200 bg-white text-[#192235] shadow-xl" aria-label="Recent notifications">
+                <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                    <strong class="text-sm">Notifications</strong>
+                    <div class="flex items-center gap-3">
+                        <span class="text-xs text-slate-500">{{ $unreadSupportCount }} unread</span>
+                        @if ($latestAdminNotifications->isNotEmpty())
+                            <form method="POST" action="{{ route('admin.notifications.clear') }}" onsubmit="return confirm('Clear all admin notifications? Related payments and support requests will remain unchanged.')">
+                                @csrf
+                                <button type="submit" class="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-emerald-700 hover:text-emerald-900">Clear all</button>
+                            </form>
+                        @endif
+                    </div>
+                </div>
+                <div class="max-h-96 overflow-y-auto">
+                    @forelse ($latestAdminNotifications as $notification)
+                        <form method="POST" action="{{ route('admin.notifications.read', $notification->id) }}" class="border-b border-slate-100 last:border-b-0">
+                            @csrf
+                            <button type="submit" class="block w-full cursor-pointer border-0 px-4 py-3 text-left transition hover:bg-emerald-50 {{ $notification->read_at ? 'bg-white' : 'bg-emerald-50/50' }}">
+                                <span class="flex items-start justify-between gap-3">
+                                    <strong class="text-xs leading-5">{{ $notification->data['title'] ?? 'New notification' }}</strong>
+                                    <time class="shrink-0 pt-0.5 text-[10px] text-slate-400" datetime="{{ $notification->created_at->toIso8601String() }}">{{ $notification->created_at->diffForHumans() }}</time>
+                                </span>
+                                @if (($notification->data['kind'] ?? null) === 'vendor_payment_submitted')
+                                    <span class="mt-1 block text-[11px] text-slate-500">
+                                        PHP {{ number_format((float) ($notification->data['amount'] ?? 0), 2) }} · {{ $notification->data['payment_method'] ?? 'Payment' }}
+                                        @if (! empty($notification->data['stall_number'])) · Stall {{ $notification->data['stall_number'] }} @endif
+                                    </span>
+                                @else
+                                    <span class="mt-1 block truncate text-[11px] text-slate-500">{{ $notification->data['vendor_name'] ?? 'Vendor' }} · {{ $notification->data['subject'] ?? 'Support request' }}</span>
+                                @endif
+                            </button>
+                        </form>
+                    @empty
+                        <p class="px-4 py-8 text-center text-xs text-slate-500">No notifications yet.</p>
+                    @endforelse
+                </div>
+                <a class="block border-t border-slate-200 px-4 py-3 text-center text-xs font-semibold text-emerald-700 no-underline hover:bg-emerald-50" href="{{ route('admin.notifications') }}">View all notifications</a>
+            </section>
+        </details>
         <details class="relative">
             <summary class="flex cursor-pointer list-none items-center gap-2">
                 <div class="min-w-0 max-w-28 text-right sm:max-w-48">
@@ -68,5 +109,20 @@
             </a>
         </span>
     </footer>
+    <script>
+        document.addEventListener('click', (event) => {
+            const menu = document.getElementById('admin-notification-menu');
+
+            if (menu && !menu.contains(event.target)) {
+                menu.removeAttribute('open');
+            }
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                document.getElementById('admin-notification-menu')?.removeAttribute('open');
+            }
+        });
+    </script>
 </body>
 </html>
