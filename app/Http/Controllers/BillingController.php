@@ -23,8 +23,14 @@ use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
+/**
+ * Coordinates bill creation and the staff review, recording, allocation, and reversal of payments.
+ */
 class BillingController extends Controller
 {
+    /**
+     * Prepare the admin collections view. Bill filters, receipt filters, and chart date filters intentionally apply to separate queries.
+     */
     public function index(Request $request, CollectionChart $charts): View
     {
         $request->validate([
@@ -159,6 +165,9 @@ class BillingController extends Controller
         ]);
     }
 
+    /**
+     * Show the staff review queue; cash submissions and e-wallet submissions use different pending statuses.
+     */
     public function verifications(Request $request): View
     {
         $filters = $request->validate([
@@ -263,6 +272,9 @@ class BillingController extends Controller
             ->with('success', 'Cash payment confirmed. Official receipt '.$payment->receipt_number.' was issued and the vendor was notified.');
     }
 
+    /**
+     * Approve an e-wallet submission after its transaction reference is checked, then apply it to its selected bill.
+     */
     public function verify(Request $request, Payment $payment): RedirectResponse
     {
         $request->validate([
@@ -327,6 +339,9 @@ class BillingController extends Controller
             : 'E-wallet submission verified.');
     }
 
+    /**
+     * Reject a pending e-wallet submission without changing the bill balance and notify the vendor with the reason.
+     */
     public function reject(Request $request, Payment $payment): RedirectResponse
     {
         $data = $request->validate([
@@ -364,6 +379,9 @@ class BillingController extends Controller
         return redirect()->route('payments.verifications')->with('success', 'E-wallet submission rejected and the vendor was notified.');
     }
 
+    /**
+     * Create a manual bill after checking that its vendor, optional rental, and billing period are valid and non-overlapping.
+     */
     public function store(Request $request): RedirectResponse
     {
         $data = $request->validate([
@@ -411,6 +429,9 @@ class BillingController extends Controller
         ]);
     }
 
+    /**
+     * Record money received against a locked bill, recalculate its verified paid amount, and issue a receipt.
+     */
     public function record(Request $request, Bill $bill): RedirectResponse
     {
         $data = $request->validate([
@@ -447,6 +468,9 @@ class BillingController extends Controller
         return redirect()->route('bills.show', $bill)->with('success', 'Payment confirmed. Receipt '.$payment->receipt_number.' was generated automatically. The remaining balance has been updated.');
     }
 
+    /**
+     * Link an existing unassigned receipt to a bill rather than creating a duplicate payment record.
+     */
     public function allocate(Request $request, Bill $bill): RedirectResponse
     {
         $data = $request->validate(['payment_id' => ['required', 'integer'], 'confirmed' => ['accepted']]);
@@ -479,6 +503,9 @@ class BillingController extends Controller
         return Payment::proofDisk()->response($payment->proof_path);
     }
 
+    /**
+     * Mark a payment reversed and recalculate the bill so the reversed amount becomes outstanding again.
+     */
     public function reverse(Request $request, Bill $bill, Payment $payment): RedirectResponse
     {
         $data = $request->validate(['reversal_reason' => ['required', 'string', 'max:1000']]);

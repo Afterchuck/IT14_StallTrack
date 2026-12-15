@@ -11,6 +11,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
+/**
+ * Creates vendor support conversations and keeps vendor/admin replies in one notified thread.
+ */
 class VendorSupportController extends Controller
 {
     public function index(Request $request): View
@@ -24,6 +27,9 @@ class VendorSupportController extends Controller
         ]);
     }
 
+    /**
+     * Create the support request and its first vendor message atomically, then notify all admins.
+     */
     public function store(Request $request): RedirectResponse
     {
         $vendor = Vendor::forUser($request->user());
@@ -53,6 +59,9 @@ class VendorSupportController extends Controller
         return redirect()->route('vendor.support')->with('success', 'Your support request has been sent to Market Administration.');
     }
 
+    /**
+     * Add a vendor reply only to that vendor's conversation, reopen it, and notify admins.
+     */
     public function reply(Request $request, int $supportRequest): RedirectResponse
     {
         $vendor = Vendor::forUser($request->user());

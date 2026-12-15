@@ -9,6 +9,8 @@ use OverflowException;
 class StallBillingCalculator
 {
     /**
+     * Calculate base rent, late charges, monthly interest, and contract warning flags using integer centavos.
+     *
      * @return array{
      *     base_rent: string,
      *     late_surcharge: string,
@@ -46,6 +48,7 @@ class StallBillingCalculator
             throw new InvalidArgumentException('Unpaid months and abandoned days cannot be negative.');
         }
 
+        // The late surcharge is 25% of base rent; interest compounds by 2% for each unpaid month.
         $baseRent = $this->calculateBaseRent($lengthInHundredths, $widthInHundredths, $rateInCentavos);
         $isLate = $billingDay > $dueDay;
         $daysPastDue = $isLate ? (int) $dueDay->diff($billingDay)->days : 0;

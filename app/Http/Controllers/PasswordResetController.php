@@ -12,6 +12,9 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\View\View;
 
+/**
+ * Uses Laravel's password broker to issue one-time reset links and update account credentials.
+ */
 class PasswordResetController extends Controller
 {
     public function showLinkRequestForm(): View
@@ -19,6 +22,9 @@ class PasswordResetController extends Controller
         return view('auth.passwords.email');
     }
 
+    /**
+     * Ask the password broker to send a reset link without revealing whether the email belongs to an account.
+     */
     public function sendResetLinkEmail(Request $request): RedirectResponse
     {
         $request->validate(['email' => ['required', 'email', 'max:255']]);
@@ -36,6 +42,9 @@ class PasswordResetController extends Controller
         ]);
     }
 
+    /**
+     * Validate the broker token, hash the new password, and emit the password-reset event on success.
+     */
     public function reset(Request $request): RedirectResponse
     {
         $validated = $request->validate([

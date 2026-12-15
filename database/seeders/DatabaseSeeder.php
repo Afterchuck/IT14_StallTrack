@@ -11,7 +11,7 @@ class DatabaseSeeder extends Seeder
     use WithoutModelEvents;
 
     /**
-     * Seed the application's database.
+     * Seed the local demo administrator, collector, vendors, stalls, and related sample records.
      */
     public function run(): void
     {

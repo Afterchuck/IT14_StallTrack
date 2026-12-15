@@ -9,6 +9,9 @@ use RuntimeException;
 
 class CollectorSeeder extends Seeder
 {
+    /**
+     * Create or repair the local demo collector account without resetting an existing password.
+     */
     public function run(): void
     {
         if (! app()->environment(['local', 'testing'])) {

@@ -16,6 +16,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
+/**
+ * Handles field collections: showing active rentals, confirming received payments, and notifying vendors.
+ */
 class CollectorController extends Controller
 {
     public function notifications(Request $request): View
@@ -25,6 +28,9 @@ class CollectorController extends Controller
         ]);
     }
 
+    /**
+     * Confirm cash already submitted by a vendor or record a field collection, then sync the bill inside a transaction.
+     */
     public function confirmCollection(Request $request, Vendor $vendor): RedirectResponse
     {
         $data = $request->validate([
@@ -148,6 +154,9 @@ class CollectorController extends Controller
         return redirect()->route('collector.vendor', $vendor)->with('success', 'Payment confirmed and the vendor was notified.');
     }
 
+    /**
+     * Show the collector the vendor's active rental, next outstanding bill, pending cash submission, and recent payments.
+     */
     public function vendor(Vendor $vendor): View
     {
         $rental = Rental::with([
@@ -195,6 +204,9 @@ class CollectorController extends Controller
         ]);
     }
 
+    /**
+     * List active rentals and their outstanding bills for the collector's daily work queue.
+     */
     public function dashboard(Request $request): View
     {
         $search = trim((string) $request->input('search', ''));

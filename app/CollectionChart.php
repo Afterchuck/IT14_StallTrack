@@ -9,7 +9,11 @@ use Illuminate\Validation\ValidationException;
 
 class CollectionChart
 {
-    /** @return array{group: string, from: string, to: string, total: string, count: int, points: list<array{label: string, cents: int}>, maximum: int} */
+    /**
+     * Fill each period in the selected date range, then add only confirmed, non-reversed payments to its total.
+     *
+     * @return array{group: string, from: string, to: string, total: string, count: int, points: list<array{label: string, cents: int}>, maximum: int}
+     */
     public function build(Builder $payments, string $group, ?string $from, ?string $to): array
     {
         $end = $to ? CarbonImmutable::parse($to) : CarbonImmutable::today();

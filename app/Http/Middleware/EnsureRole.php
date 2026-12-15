@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\Response;
 class EnsureRole
 {
     /**
-     * Handle an incoming request.
+     * Allow the request through only when the signed-in user's role is one of the route's allowed roles.
      *
      * @param  Closure(Request): (Response)  $next
      */

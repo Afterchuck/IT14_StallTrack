@@ -10,7 +10,7 @@ use Symfony\Component\HttpFoundation\Response;
 class EnsureVendorApproved
 {
     /**
-     * Handle an incoming request.
+     * Prevent pending or rejected vendor accounts from entering the approved vendor portal.
      *
      * @param  Closure(Request): (Response)  $next
      */

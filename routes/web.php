@@ -13,6 +13,7 @@ use App\Http\Controllers\VendorSupportController;
 use App\Http\Middleware\EnsureVendorApproved;
 use Illuminate\Support\Facades\Route;
 
+// Send signed-in users straight to the dashboard for their role; guests start at login.
 Route::get('/', function () {
     if (auth()->check()) {
         return redirect()->route(match (auth()->user()->role) {
@@ -25,6 +26,7 @@ Route::get('/', function () {
     return app(AuthController::class)->showLogin();
 });
 
+// Guest-only account flows: sign in, first-time vendor setup, password reset, and registration.
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('login.store');
@@ -40,6 +42,7 @@ Route::middleware('guest')->group(function () {
     Route::post('/register', [AuthController::class, 'register'])->name('register.store');
 });
 
+// Admin routes own market records, contracts, bills, payment review, and reports.
 Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin-notifications', [AdminSupportController::class, 'index'])->name('admin.notifications');
     Route::post('/admin-notifications/{notification}/read', [AdminSupportController::class, 'read'])->name('admin.notifications.read');
@@ -96,6 +99,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/reports', [AuthController::class, 'reports'])->name('reports');
 });
 
+// Vendors can use the portal only after account approval; payment submissions remain pending until staff review.
 Route::middleware(['auth', 'role:vendor', EnsureVendorApproved::class])->group(function () {
     Route::get('/vendor-dashboard', [AuthController::class, 'vendorDashboard'])->name('vendor.dashboard');
     Route::get('/my-stall', [AuthController::class, 'vendorStall'])->name('vendor.stall');
@@ -116,6 +120,7 @@ Route::middleware(['auth', 'role:vendor', EnsureVendorApproved::class])->group(f
     Route::get('/vendor-bills/{bill}', [VendorNotificationController::class, 'showBill'])->name('vendor.bills.show');
 });
 
+// Collectors confirm payments received in the field and notify vendors about collections.
 Route::middleware(['auth', 'role:collector'])->group(function () {
     Route::get('/collector-dashboard', [CollectorController::class, 'dashboard'])->name('collector.dashboard');
     Route::get('/collector-notifications', [CollectorController::class, 'notifications'])->name('collector.notifications');
@@ -123,6 +128,7 @@ Route::middleware(['auth', 'role:collector'])->group(function () {
     Route::post('/collector/vendors/{vendor}/collection', [CollectorController::class, 'confirmCollection'])->name('collector.collection.confirm');
 });
 
+// Admins and collectors share access to issued receipts; vendors use their ownership-checked routes above.
 Route::middleware(['auth', 'role:admin,collector'])->group(function () {
     Route::get('/payment-receipts/{payment}', [PaymentReceiptController::class, 'show'])->name('payments.receipt.show');
     Route::get('/payment-receipts/{payment}/download', [PaymentReceiptController::class, 'download'])->name('payments.receipt.download');
