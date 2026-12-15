@@ -9,6 +9,9 @@ use RuntimeException;
 
 class AdminSeeder extends Seeder
 {
+    /**
+     * Create the local demo administrator if missing; an existing administrator's password is never reset.
+     */
     public function run(): void
     {
         if (! app()->environment(['local', 'testing'])) {

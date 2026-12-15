@@ -11,6 +11,9 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
+/**
+ * Routes admin notifications to their related support conversation or payment review queue.
+ */
 class AdminSupportController extends Controller
 {
     public function index(Request $request): View
@@ -21,6 +24,9 @@ class AdminSupportController extends Controller
         ]);
     }
 
+    /**
+     * Mark an owned admin notification as read, then send staff to the record that needs attention.
+     */
     public function read(Request $request, string $notification): RedirectResponse
     {
         $notice = $request->user()->notifications()->whereIn('type', [SupportRequestSubmitted::class, SupportMessageReceived::class, VendorPaymentSubmitted::class])->findOrFail($notification);
@@ -51,6 +57,9 @@ class AdminSupportController extends Controller
         return view('admin.support-request', ['supportRequest' => $supportRequest->load(['vendor', 'messages.sender'])]);
     }
 
+    /**
+     * Add the admin's reply to the conversation, update its status, and notify the vendor.
+     */
     public function update(Request $request, SupportRequest $supportRequest): RedirectResponse
     {
         $validated = $request->validate([

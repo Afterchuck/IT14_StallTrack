@@ -33,6 +33,10 @@ use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
+/**
+ * Handles sign-in and the admin/vendor portal actions not split into dedicated controllers.
+ * Role access is enforced by the route middleware in routes/web.php.
+ */
 class AuthController extends Controller
 {
     public function showCollectorLogin(): View
@@ -73,6 +77,9 @@ class AuthController extends Controller
         return view('auth.vendor-password-setup', ['email' => $user->email]);
     }
 
+    /**
+     * Finish first-time setup for an invited vendor, then start an authenticated session.
+     */
     public function completeVendorPasswordSetup(Request $request): RedirectResponse
     {
         $validated = $request->validate([
@@ -101,6 +108,9 @@ class AuthController extends Controller
         return redirect()->route('vendor.dashboard')->with('success', 'Your password is ready. Welcome to StallTrack.');
     }
 
+    /**
+     * Authenticate the user, route invited vendors through password setup, and send approved users to their role dashboard.
+     */
     public function login(Request $request): RedirectResponse
     {
         $credentials = $request->validate([
@@ -154,6 +164,9 @@ class AuthController extends Controller
         return view('auth.register');
     }
 
+    /**
+     * Create a vendor login and matching pending vendor record together so neither can be left without the other.
+     */
     public function register(Request $request): RedirectResponse
     {
         abort_unless(config('security.registration_enabled'), 404);
@@ -200,6 +213,9 @@ class AuthController extends Controller
         return redirect()->route('login')->with('status', 'Your account has been created and is awaiting admin approval.');
     }
 
+    /**
+     * Build the admin overview from current stall, bill, and confirmed payment records.
+     */
     public function dashboard(Request $request): View
     {
         $request->validate(['search' => ['nullable', 'string', 'max:100']]);
@@ -218,6 +234,9 @@ class AuthController extends Controller
         ]);
     }
 
+    /**
+     * Show a vendor their assigned stall, outstanding balance, and recent payment activity.
+     */
     public function vendorDashboard(): View
     {
         $vendor = $this->currentVendor();
@@ -521,6 +540,10 @@ class AuthController extends Controller
         }, 'stalltrack-payment-statement.csv', ['Content-Type' => 'text/csv']);
     }
 
+    /**
+     * Record a vendor's payment submission without treating it as money received.
+     * Cash waits for collection confirmation; e-wallet payments wait for staff verification.
+     */
     public function storeVendorPayment(Request $request): RedirectResponse
     {
         $paymentChannels = PaymentChannel::query()
@@ -989,6 +1012,9 @@ class AuthController extends Controller
         }, 'stall-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    /**
+     * Validate each CSV row, skip invalid rows with feedback, and create valid stalls in one transaction.
+     */
     public function importStalls(Request $request): RedirectResponse
     {
         $request->validate(['stall_file' => ['required', 'file', 'mimes:csv,txt', 'max:10240']]);
@@ -1221,6 +1247,9 @@ class AuthController extends Controller
         ]);
     }
 
+    /**
+     * Create a rental only when both the vendor and stall are available, then synchronize the vendor's stall assignment.
+     */
     public function storeRental(Request $request): RedirectResponse
     {
         $validated = $request->validate([
@@ -1454,6 +1483,9 @@ class AuthController extends Controller
         }, 'vendor-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    /**
+     * Import valid vendors and linked first-login accounts together; invalid CSV rows are reported and skipped.
+     */
     public function importVendors(Request $request): RedirectResponse
     {
         $request->validate([

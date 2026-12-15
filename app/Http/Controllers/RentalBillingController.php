@@ -14,8 +14,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
+/**
+ * Previews contract billing periods and sends non-duplicate bills or reminders to vendors and collectors.
+ */
 class RentalBillingController extends Controller
 {
+    /**
+     * List active rentals with the bill, if any, that overlaps the selected billing period.
+     */
     public function index(Request $request): View
     {
         $request->validate([
@@ -65,6 +71,9 @@ class RentalBillingController extends Controller
         ]);
     }
 
+    /**
+     * Calculate a period and show any overlapping bill before staff confirms that a new bill should be sent.
+     */
     public function preview(Request $request, Rental $rental): View
     {
         $data = $request->validate(['billing_date' => ['required', 'date_format:Y-m-d']]);
@@ -82,6 +91,9 @@ class RentalBillingController extends Controller
         ]);
     }
 
+    /**
+     * Recheck the preview against the locked contract, then create one bill and notify the vendor and collectors.
+     */
     public function send(Request $request, Rental $rental): RedirectResponse
     {
         $data = $request->validate([
@@ -130,6 +142,9 @@ class RentalBillingController extends Controller
         return redirect()->route('bills.show', $bill)->with('success', 'Bill sent to the vendor portal. No payment has been recorded.');
     }
 
+    /**
+     * Send the initial bill notice or a reminder without changing the bill amount or balance.
+     */
     public function notify(Request $request, Bill $bill): RedirectResponse
     {
         $request->validate(['confirmed' => ['accepted']]);

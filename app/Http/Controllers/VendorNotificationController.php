@@ -8,6 +8,9 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\View\View;
 
+/**
+ * Shows vendor-owned notifications and routes each one to its related bill, payment, or support thread.
+ */
 class VendorNotificationController extends Controller
 {
     public function index(Request $request): View
@@ -21,6 +24,9 @@ class VendorNotificationController extends Controller
         ]);
     }
 
+    /**
+     * Resolve notification targets through the authenticated vendor's relationships before marking them read.
+     */
     public function read(Request $request, string $notification): RedirectResponse
     {
         $vendor = Vendor::forUser($request->user());

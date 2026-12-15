@@ -11,10 +11,16 @@ use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Throwable;
 
+/**
+ * Stores the enabled e-wallet channels and the QR/account details vendors use when submitting payments.
+ */
 class AdminPaymentMethodController extends Controller
 {
     private const PROVIDERS = ['E-Wallet', 'Maya'];
 
+    /**
+     * Ensure both supported channels exist so the admin can configure either one.
+     */
     public function index(): View
     {
         $channels = collect(self::PROVIDERS)->mapWithKeys(function (string $provider): array {
@@ -27,6 +33,9 @@ class AdminPaymentMethodController extends Controller
         return view('admin.payments.methods', ['channels' => $channels]);
     }
 
+    /**
+     * Save both channels together and remove replaced QR files only after the database update succeeds.
+     */
     public function update(Request $request): RedirectResponse
     {
         $data = $request->validate([

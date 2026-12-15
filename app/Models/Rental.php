@@ -37,7 +37,11 @@ class Rental extends Model
         return ['start_date' => 'date', 'end_date' => 'date', 'rent_amount' => 'decimal:2', 'billing_due_days' => 'integer'];
     }
 
-    /** @return array{start: CarbonImmutable, end: CarbonImmutable, partial: bool} */
+    /**
+     * Find the contract-anchored period containing the billing date; a final period may be shorter than its normal cycle.
+     *
+     * @return array{start: CarbonImmutable, end: CarbonImmutable, partial: bool}
+     */
     public function billingPeriod(string $billingDate): array
     {
         $date = CarbonImmutable::parse($billingDate)->startOfDay();
