@@ -331,8 +331,9 @@ class AuthController extends Controller
             ->orderByDesc('is_default')
             ->orderBy('provider')
             ->get();
+        $proofTargetPayment = $this->paymentAwaitingProof($vendor?->id ?? 0)->first();
 
-        return view('vendor.payment-create', compact('vendor', 'bills', 'paymentChannels'));
+        return view('vendor.payment-create', compact('vendor', 'bills', 'paymentChannels', 'proofTargetPayment'));
     }
 
     /**
