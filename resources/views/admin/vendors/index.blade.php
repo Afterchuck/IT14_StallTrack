@@ -84,17 +84,40 @@
                             <td>{{ $vendor->monthly_rent ? '₱'.number_format((float) $vendor->monthly_rent, 2) : 'Not set' }}</td>
                             <td>
                                 @if ($vendor->user?->role === 'vendor')
-                                    <form method="POST" action="{{ route('vendors.approval.update', $vendor) }}" class="flex items-center gap-1.5">
-                                        @csrf
-                                        @method('PATCH')
-                                        <label class="sr-only" for="approval_status_{{ $vendor->id }}">Account approval for {{ $vendor->name }}</label>
-                                        <select id="approval_status_{{ $vendor->id }}" name="approval_status" class="vendor-approval-select">
-                                            <option value="Pending" @selected($vendor->approval_status === 'Pending')>Pending</option>
-                                            <option value="Approved" @selected($vendor->approval_status === 'Approved')>Approved</option>
-                                            <option value="Not approved" @selected($vendor->approval_status === 'Not approved')>Not approved</option>
-                                        </select>
-                                        <button class="min-h-8 rounded bg-slate-900 px-3 py-1 text-xs font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2" type="submit">Save</button>
-                                    </form>
+                                    @php
+                                        $approvalLabel = match ($vendor->approval_status) {
+                                            'Approved' => $vendor->status === 'Active' ? 'Active' : $vendor->status,
+                                            'Pending' => 'Pending',
+                                            'Not approved' => 'Not approved',
+                                            default => $vendor->status,
+                                        };
+                                        $approvalClass = match (true) {
+                                            $vendor->approval_status === 'Pending' => 'pending',
+                                            $vendor->approval_status === 'Not approved' => 'rejected',
+                                            $vendor->status === 'Inactive' => 'inactive',
+                                            default => 'active',
+                                        };
+                                    @endphp
+                                    <div data-vendor-approval>
+                                        <div class="flex items-center gap-2" data-approval-display>
+                                            <span class="vendor-status-pill {{ $approvalClass }}">{{ $approvalLabel }}</span>
+                                            <button type="button" class="inline-flex size-8 items-center justify-center rounded border border-slate-300 bg-white text-slate-500 hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-700" onclick="editVendorApproval(this)" aria-label="Edit account approval for {{ $vendor->name }}" title="Edit account approval">
+                                                <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                                            </button>
+                                        </div>
+                                        <form method="POST" action="{{ route('vendors.approval.update', $vendor) }}" class="hidden items-center gap-1.5" data-approval-form>
+                                            @csrf
+                                            @method('PATCH')
+                                            <label class="sr-only" for="approval_status_{{ $vendor->id }}">Account approval for {{ $vendor->name }}</label>
+                                            <select id="approval_status_{{ $vendor->id }}" name="approval_status" class="vendor-approval-select" data-saved-value="{{ $vendor->approval_status }}">
+                                                <option value="Pending" @selected($vendor->approval_status === 'Pending')>Pending</option>
+                                                <option value="Approved" @selected($vendor->approval_status === 'Approved')>Approved</option>
+                                                <option value="Not approved" @selected($vendor->approval_status === 'Not approved')>Not approved</option>
+                                            </select>
+                                            <button class="min-h-8 rounded bg-slate-900 px-3 py-1 text-xs font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2" type="submit">Save</button>
+                                            <button class="min-h-8 rounded border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50" type="button" onclick="cancelVendorApproval(this)">Cancel</button>
+                                        </form>
+                                    </div>
                                 @else
                                     <span class="vendor-status-pill {{ $vendor->status === 'Active' ? 'active' : 'pending' }}">{{ $vendor->status }}</span>
                                 @endif
@@ -387,6 +410,28 @@
 
     {{-- INTERACTIVE MODAL SCRIPTS --}}
     <script>
+        function editVendorApproval(button) {
+            const approvalControl = button.closest('[data-vendor-approval]');
+            const approvalDisplay = approvalControl.querySelector('[data-approval-display]');
+            const approvalForm = approvalControl.querySelector('[data-approval-form]');
+
+            approvalDisplay.classList.add('hidden');
+            approvalForm.classList.remove('hidden');
+            approvalForm.classList.add('flex');
+            approvalForm.querySelector('select').focus();
+        }
+
+        function cancelVendorApproval(button) {
+            const approvalForm = button.closest('[data-approval-form]');
+            const approvalControl = button.closest('[data-vendor-approval]');
+            const approvalSelect = approvalForm.querySelector('select');
+
+            approvalSelect.value = approvalSelect.dataset.savedValue;
+            approvalForm.classList.add('hidden');
+            approvalForm.classList.remove('flex');
+            approvalControl.querySelector('[data-approval-display]').classList.remove('hidden');
+        }
+
         function openModal(modalId) {
             document.getElementById(modalId)?.classList.remove('hidden');
         }
