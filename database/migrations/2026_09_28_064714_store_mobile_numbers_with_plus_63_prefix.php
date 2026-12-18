@@ -10,8 +10,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-        DB::unprepared('DROP TRIGGER IF EXISTS users_mobile_number_must_be_11_digits_on_insert');
-        DB::unprepared('DROP TRIGGER IF EXISTS users_mobile_number_must_be_11_digits_on_update');
+        // The triggers only ever existed on SQLite; TiDB rejects any TRIGGER statement.
+        if (DB::getDriverName() === 'sqlite') {
+            DB::unprepared('DROP TRIGGER IF EXISTS users_mobile_number_must_be_11_digits_on_insert');
+            DB::unprepared('DROP TRIGGER IF EXISTS users_mobile_number_must_be_11_digits_on_update');
+        }
 
         foreach (DB::table('users')->whereNotNull('mobile_number')->get(['id', 'mobile_number']) as $user) {
             $mobileNumber = (string) $user->mobile_number;
@@ -62,8 +65,10 @@ return new class extends Migration
      */
     public function down(): void
     {
-        DB::unprepared('DROP TRIGGER IF EXISTS users_mobile_number_must_use_plus_63_on_insert');
-        DB::unprepared('DROP TRIGGER IF EXISTS users_mobile_number_must_use_plus_63_on_update');
+        if (DB::getDriverName() === 'sqlite') {
+            DB::unprepared('DROP TRIGGER IF EXISTS users_mobile_number_must_use_plus_63_on_insert');
+            DB::unprepared('DROP TRIGGER IF EXISTS users_mobile_number_must_use_plus_63_on_update');
+        }
 
         foreach (DB::table('users')->whereNotNull('mobile_number')->get(['id', 'mobile_number']) as $user) {
             $mobileNumber = (string) $user->mobile_number;
