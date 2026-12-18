@@ -1,5 +1,5 @@
-# Production stack for the Hostinger VPS. Started only by the CI/CD deploy job:
-#   GIT_COMMIT=<sha> docker compose -f compose.prod.yaml up -d --build
+# Production stack for the Hostinger VPS. Started only by the CI/CD deploy job, which builds the image,
+# runs migrations once in a one-off container, and only then swaps in the new app container.
 # Secrets live in /opt/stalltrack/.env on the server (never committed). Do not put GIT_COMMIT in that
 # file: the commit is baked into the image at build time and an empty value there would override it.
 services:
@@ -11,6 +11,8 @@ services:
         GIT_COMMIT: ${GIT_COMMIT:-}
     env_file:
       - .env
+    environment:
+      MIGRATE_ON_START: "false"
     restart: unless-stopped
     expose:
       - "80"

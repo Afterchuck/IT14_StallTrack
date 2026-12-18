@@ -39,4 +39,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD curl -fsS "http://localhost:${PORT}/health" || exit 1
 
 EXPOSE 80
-CMD ["sh", "-c", "php artisan migrate --force && php artisan view:cache && apache2-foreground"]
+# Migrations run on start by default (local docker compose). Production sets MIGRATE_ON_START=false because the
+# deploy job runs them once, before the new container replaces the old one, so they never run twice at once.
+CMD ["sh", "-c", "if [ \"${MIGRATE_ON_START:-true}\" = \"true\" ]; then php artisan migrate --force || exit 1; fi; php artisan view:cache && exec apache2-foreground"]
