@@ -1,0 +1,6 @@
+# HTTPS reverse proxy for StallTrack. Caddy obtains and renews the Let's Encrypt certificate for
+# APP_DOMAIN automatically (ports 80 and 443 must be open on the VPS firewall).
+{$APP_DOMAIN} {
+	encode gzip
+	reverse_proxy app:80
+}

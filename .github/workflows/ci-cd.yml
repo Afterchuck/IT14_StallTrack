@@ -1,0 +1,130 @@
+name: CI/CD
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: stalltrack_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: stalltrack_test
+      DB_USERNAME: root
+      DB_PASSWORD: root
+
+    steps:
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: fileinfo, pdo_mysql, zip
+
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend assets
+        run: npm run build
+
+      - name: Copy .env
+        run: php -r "file_exists('.env') || copy('.env.example', '.env');"
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Generate application key
+        run: php artisan key:generate
+
+      - name: Set directory permissions
+        run: chmod -R 777 storage bootstrap/cache
+
+      - name: Run tests
+        run: php artisan test
+
+  deploy:
+    # Only a tested push to main deploys; pull requests run the tests above and stop there.
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+
+    steps:
+      - name: Set up SSH access to the VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+      - name: Build, start and migrate on the VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o BatchMode=yes "$VPS_USER@$VPS_HOST" "bash -se -- $GITHUB_SHA $GITHUB_RUN_ID" <<'EOF'
+          set -euo pipefail
+          commit="$1"
+          run_id="$2"
+          cd /opt/stalltrack
+          git fetch --quiet origin main
+          git checkout --quiet --force "$commit"
+          export GIT_COMMIT="$commit"
+          docker compose -f compose.prod.yaml up -d --build --remove-orphans
+          docker compose -f compose.prod.yaml exec -T app php artisan migrate --force
+          echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ${commit::7} run $run_id" >> deploys.log
+          docker image prune -f
+          EOF
+
+      - name: Check /health serves the new commit over HTTPS
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          expected="${GITHUB_SHA::7}"
+          for attempt in $(seq 1 20); do
+            body="$(curl -fsS --max-time 30 "$PRODUCTION_URL/health" || true)"
+            if echo "$body" | jq -e --arg commit "$expected" '.status == "ok" and .commit == $commit' > /dev/null 2>&1; then
+              echo "Healthy: $body"
+              exit 0
+            fi
+            echo "Attempt $attempt: not ready yet (${body:-no response})"
+            sleep 6
+          done
+          echo "::error::/health did not report status ok for commit $expected"
+          exit 1

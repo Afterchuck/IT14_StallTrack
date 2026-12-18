@@ -17,6 +17,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Running Commit
+    |--------------------------------------------------------------------------
+    |
+    | The short Git commit of the deployed code, injected at Docker build time
+    | through the GIT_COMMIT build argument. Shows "local" when it is missing.
+    |
+    */
+
+    'commit' => substr((string) env('GIT_COMMIT', ''), 0, 7) ?: 'local',
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------
     |
