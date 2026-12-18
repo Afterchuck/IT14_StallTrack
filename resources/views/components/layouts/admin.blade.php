@@ -92,6 +92,10 @@
     <main class="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 md:px-8 md:py-8">
         {{ $slot }}
     </main>
+
+    <footer class="border-t border-slate-200 bg-white px-4 py-4 text-[10px] text-slate-400 md:px-8">
+        Version {{ config('app.commit') }}
+    </footer>
     <script>
         document.addEventListener('click', (event) => {
             const menu = document.getElementById('admin-notification-menu');

@@ -1,0 +1,39 @@
+# Production stack for the Hostinger VPS. Started only by the CI/CD deploy job:
+#   GIT_COMMIT=<sha> docker compose -f compose.prod.yaml up -d --build
+# Secrets live in /opt/stalltrack/.env on the server (never committed). Do not put GIT_COMMIT in that
+# file: the commit is baked into the image at build time and an empty value there would override it.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-}
+    env_file:
+      - .env
+    restart: unless-stopped
+    expose:
+      - "80"
+    volumes:
+      - app-storage:/var/www/html/storage/app
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN in .env, e.g. 203-0-113-10.sslip.io}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+volumes:
+  app-storage:
+  caddy-data:
+  caddy-config:

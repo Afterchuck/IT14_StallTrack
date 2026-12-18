@@ -142,6 +142,10 @@
             </nav>
 
             {{ $slot }}
+
+            <footer class="border-t border-slate-200 bg-white px-4 py-4 text-[10px] text-slate-400 md:px-8">
+                Version {{ config('app.commit') }}
+            </footer>
         </main>
     </div>
 

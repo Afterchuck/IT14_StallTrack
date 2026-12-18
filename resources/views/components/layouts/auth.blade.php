@@ -15,5 +15,9 @@
     'block bg-white p-0' => ($title ?? '') === 'Create an account',
 ])>
     {{ $slot }}
+
+    <footer class="fixed right-3 bottom-2 text-[10px] text-slate-400">
+        Version {{ config('app.commit') }}
+    </footer>
 </body>
 </html>

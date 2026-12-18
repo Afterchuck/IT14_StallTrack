@@ -18,6 +18,15 @@ class SecurityHardeningTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_https_forwarded_by_the_reverse_proxy_produces_https_links(): void
+    {
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.2'])
+            ->withHeaders(['X-Forwarded-Proto' => 'https', 'X-Forwarded-Port' => '443'])
+            ->get('http://stalltrack.test/login')
+            ->assertOk()
+            ->assertSee('action="https://stalltrack.test/login"', false);
+    }
+
     public function test_login_is_rate_limited_without_disclosing_account_existence(): void
     {
         for ($attempt = 0; $attempt < 5; $attempt++) {
