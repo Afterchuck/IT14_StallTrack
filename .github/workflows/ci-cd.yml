@@ -108,7 +108,8 @@ jobs:
           export GIT_COMMIT="$commit"
           # Build, then migrate once with the new image; the old container keeps serving until both succeed.
           docker compose -f compose.prod.yaml build app
-          docker compose -f compose.prod.yaml run --rm --no-deps -T app php artisan migrate --force
+          # </dev/null: this script arrives on stdin, so the container must not read (and swallow) the rest of it.
+          docker compose -f compose.prod.yaml run --rm --no-deps -T app php artisan migrate --force </dev/null
           docker compose -f compose.prod.yaml up -d --remove-orphans
           echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ${commit::7} run $run_id" >> deploys.log
           docker image prune -f
