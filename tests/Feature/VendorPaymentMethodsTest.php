@@ -233,7 +233,7 @@ class VendorPaymentMethodsTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($admin)->patch(route('payments.verifications.verify', $payment), ['confirmed' => 1])
             ->assertSessionHasErrors('payment');
-        $this->get(route('payments.verifications'))->assertOk()->assertSee('Approval is available after that.');
+        $this->get(route('payments.verifications'))->assertOk()->assertSee('Approval is unavailable until it is provided.');
         $this->assertSame('0.00', $bill->fresh()->paid_amount);
 
         $details = ['account_name' => 'Vendor Account', 'account_number' => '09171234567', 'reference_number' => ' EWALLET-123 '];
