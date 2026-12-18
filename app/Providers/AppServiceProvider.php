@@ -55,7 +55,10 @@ class AppServiceProvider extends ServiceProvider
         ]);
         View::composer('components.layouts.vendor', function (\Illuminate\View\View $view): void {
             $vendor = auth()->check() ? Vendor::forUser(auth()->user()) : null;
-            $view->with('unreadNotificationCount', $vendor?->unreadNotifications()->count() ?? 0);
+            $view->with([
+                'unreadNotificationCount' => $vendor?->unreadNotifications()->count() ?? 0,
+                'latestVendorNotifications' => $vendor?->notifications()->latest()->limit(5)->get() ?? collect(),
+            ]);
             $receiptRelations = ['bill', 'submissionBill', 'vendor', 'recorder'];
             $view->with('submittedPaymentReceipt', $vendor && session()->has('submitted_payment_id')
                 ? Payment::where('vendor_id', $vendor->id)->with($receiptRelations)->find(session('submitted_payment_id'))

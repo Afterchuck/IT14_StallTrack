@@ -144,6 +144,13 @@ class BillingController extends Controller
         $currentMonthBills = Bill::whereBetween('created_at', [$monthStart, $monthEnd]);
         $currentMonthPayments = Payment::where('status', 'Paid')->whereNull('reversed_at')->whereBetween('paid_at', [$monthStart, $monthEnd]);
         $overdueBills = Bill::outstanding()->whereDate('due_date', '<', today());
+        $pendingReviewCount = Payment::where('payment_method', '!=', 'Cash')
+            ->where('status', Payment::STATUS_PENDING_VERIFICATION)
+            ->count()
+            + Payment::where('payment_method', 'Cash')
+                ->where('status', 'Recorded')
+                ->whereNotNull('submission_bill_id')
+                ->count();
 
         return view('admin.payments.index', [
             'bills' => $query->paginate(10)->withQueryString(),
@@ -162,6 +169,7 @@ class BillingController extends Controller
             'monthlyDigitalCollected' => (clone $currentMonthPayments)->whereIn('payment_method', ['Bank transfer', 'E-Wallet', 'Maya'])->sum('amount'),
             'monthlyOverdueBalance' => (clone $overdueBills)->sum('amount') - (clone $overdueBills)->sum('paid_amount'),
             'overdueVendorCount' => (clone $overdueBills)->distinct('vendor_id')->count('vendor_id'),
+            'pendingReviewCount' => $pendingReviewCount,
         ]);
     }
 
@@ -437,7 +445,7 @@ class BillingController extends Controller
         $data = $request->validate([
             'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
-            'payment_method' => ['required', 'in:Cash,Bank transfer,Other'],
+            'payment_method' => ['required', 'in:Cash'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'confirmed' => ['accepted'],
         ]);

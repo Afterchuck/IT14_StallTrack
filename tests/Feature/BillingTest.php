@@ -213,6 +213,7 @@ class BillingTest extends TestCase
             'exponent' => [['amount' => '1e2'], 'amount'],
             'future' => [['paid_at' => '2099-01-01'], 'paid_at'],
             'method' => [['payment_method' => 'Unknown'], 'payment_method'],
+            'e-wallet must use verification flow' => [['payment_method' => 'E-Wallet'], 'payment_method'],
             'unconfirmed' => [['confirmed' => 0], 'confirmed'],
         ];
     }

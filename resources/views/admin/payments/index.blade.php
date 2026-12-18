@@ -15,7 +15,10 @@
     </section>
 
     <p class="mb-5">
-        <a class="app-btn-secondary" href="{{ route('payments.verifications') }}">Review vendor payments (E-Wallet &amp; Cash)</a>
+        <a class="app-btn-secondary inline-flex items-center gap-2" href="{{ route('payments.verifications') }}">
+            <span>Review vendor payments (E-Wallet &amp; Cash)</span>
+            <span class="min-w-6 rounded-full bg-[#087e69] px-2 py-0.5 text-center text-xs font-semibold text-white" aria-label="{{ $pendingReviewCount }} pending payments">{{ $pendingReviewCount }}</span>
+        </a>
     </p>
 
     @if (session('success'))

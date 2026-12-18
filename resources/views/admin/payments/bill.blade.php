@@ -37,7 +37,8 @@
                 <p id="remaining-preview" class="text-sm text-emerald-700" aria-live="polite"></p>
                 <label class="field">Payment date<input type="date" name="paid_at" max="{{ today()->toDateString() }}" value="{{ old('paid_at', today()->toDateString()) }}" required></label>
                 <p class="text-sm text-slate-500">A unique receipt number will be generated automatically when this payment is confirmed.</p>
-                <label class="field">Payment method<select name="payment_method" required>@foreach (['Cash', 'Bank transfer', 'E-Wallet', 'Maya', 'Other'] as $method)<option value="{{ $method }}" @selected(old('payment_method', 'Cash') === $method)>{{ $method }}</option>@endforeach</select></label>
+                <input type="hidden" name="payment_method" value="Cash">
+                <p class="text-sm text-slate-600">Payment method: <strong>Cash</strong>. E-wallet payments must be verified in the vendor payment review queue.</p>
                 <label class="field">Notes (optional)<textarea name="notes" maxlength="1000" rows="2" class="rounded border border-slate-300 p-2">{{ old('notes') }}</textarea></label>
                 <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="confirmed" value="1" required>I confirm this money has been received and the payment details are correct.</label>
                 <div class="form-actions">

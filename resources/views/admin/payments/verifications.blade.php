@@ -21,7 +21,7 @@
 
     <section class="page-heading">
         <h1>Vendor payment review</h1>
-        <p>Every vendor payment, E-Wallet and Cash, comes here. Approve E-Wallet payments after checking the receipt and reference, and confirm cash once it has been received. Only approved or confirmed payments reduce the vendor's balance and issue an official receipt.</p>
+        <p>This queue shows payment submissions awaiting review, not unpaid bills. A submission does not reduce a bill balance until it is approved or confirmed. If another payment has already cleared the bill, reject the stale submission instead of approving it.</p>
     </section>
 
     @if (session('success'))
@@ -85,6 +85,7 @@
                     $stallNumber = $bill?->stall_number ?? $payment->vendor?->stall_number;
                     [$badgeLabel, $badgeClasses] = $statusBadges[$payment->status] ?? [$payment->status, 'bg-slate-100 text-slate-700'];
                     $isPending = $payment->status === $pendingStatus;
+                    $billBalanceTooLow = $bill && \App\Models\Bill::cents($bill->balance) < \App\Models\Bill::cents((string) $payment->amount);
                 @endphp
                 <article class="overflow-hidden rounded-lg border border-slate-200 bg-white" id="payment-{{ $payment->id }}">
                     <div @class(['grid gap-5 p-5', 'lg:grid-cols-[minmax(0,1fr)_300px]' => ! $isCash])>
@@ -145,26 +146,30 @@
                                 </form>
                             @endif
 
-                            @if ($isPending && ! $isCash && ! $payment->reference_number)
-                                <p class="mb-0 mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800">Waiting for the vendor to upload the receipt and transaction reference number. Approval is available after that.</p>
-                            @endif
-
                             @if ($isPending && ! $isCash)
                                 <div class="mt-5 grid gap-3 sm:grid-cols-2">
-                                    <form method="POST" action="{{ route('payments.verifications.verify', $payment) }}" class="rounded-md border border-emerald-200 bg-emerald-50 p-3">
-                                        @csrf
-                                        @method('PATCH')
-                                        <p class="m-0 text-xs font-semibold uppercase tracking-wide text-emerald-900">Before approving</p>
-                                        <ul class="mb-0 mt-2 list-disc space-y-1 pl-5 text-xs text-emerald-900">
-                                            <li>The market's e-wallet account received PHP {{ number_format((float) $payment->amount, 2) }} on {{ $payment->paid_at->format('M d, Y') }}.</li>
-                                            @if ($payment->reference_number)
-                                                <li>The receipt shows reference <strong class="break-all">{{ $payment->reference_number }}</strong>.</li>
+                                    @if (blank($payment->reference_number) || $billBalanceTooLow)
+                                        <div class="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+                                            @if (blank($payment->reference_number))
+                                                Waiting for the vendor to upload the transaction reference. Approval is unavailable until it is provided.
+                                            @else
+                                                This submission is PHP {{ number_format((float) $payment->amount, 2) }}, but the linked bill has only PHP {{ number_format((float) $bill->balance, 2) }} remaining. Do not approve it; reject it if the bill was paid through another payment.
                                             @endif
-                                            <li>The sender matches {{ $payment->account_name ?: 'the vendor' }}.</li>
-                                        </ul>
-                                        <label class="mt-3 flex items-start gap-2 text-sm text-slate-800"><input class="mt-1" type="checkbox" name="confirmed" value="1" required><span>I checked the e-wallet account against these details.</span></label>
-                                        <button class="app-btn-primary mt-3 w-full" type="submit">Approve payment</button>
-                                    </form>
+                                        </div>
+                                    @else
+                                        <form method="POST" action="{{ route('payments.verifications.verify', $payment) }}" class="rounded-md border border-emerald-200 bg-emerald-50 p-3">
+                                            @csrf
+                                            @method('PATCH')
+                                            <p class="m-0 text-xs font-semibold uppercase tracking-wide text-emerald-900">Before approving</p>
+                                            <ul class="mb-0 mt-2 list-disc space-y-1 pl-5 text-xs text-emerald-900">
+                                                <li>The market's e-wallet account received PHP {{ number_format((float) $payment->amount, 2) }} on {{ $payment->paid_at->format('M d, Y') }}.</li>
+                                                <li>The receipt shows reference <strong class="break-all">{{ $payment->reference_number }}</strong>.</li>
+                                                <li>The sender matches {{ $payment->account_name ?: 'the vendor' }}.</li>
+                                            </ul>
+                                            <label class="mt-3 flex items-start gap-2 text-sm text-slate-800"><input class="mt-1" type="checkbox" name="confirmed" value="1" required><span>I checked the e-wallet account against these details.</span></label>
+                                            <button class="app-btn-primary mt-3 w-full" type="submit">Approve payment</button>
+                                        </form>
+                                    @endif
                                     <form method="POST" action="{{ route('payments.verifications.reject', $payment) }}" class="rounded-md border border-rose-200 bg-rose-50 p-3">
                                         @csrf
                                         @method('PATCH')
@@ -179,10 +184,9 @@
                             <aside class="rounded-lg border border-slate-200 bg-slate-50 p-3">
                                 <p class="m-0 text-xs font-semibold uppercase tracking-wide text-slate-500">Uploaded receipt</p>
                                 @if ($payment->proof_path)
-                                    <a class="mt-3 block" href="{{ route('payments.proof', $payment) }}" target="_blank" rel="noopener">
-                                        <img class="max-h-96 w-full rounded-md bg-white object-contain" src="{{ route('payments.proof', $payment) }}" alt="E-wallet receipt submitted by {{ $payment->vendor_name }}" loading="lazy">
-                                    </a>
-                                    <a class="mt-3 inline-block text-sm font-semibold text-emerald-700" href="{{ route('payments.proof', $payment) }}" target="_blank" rel="noopener">Open full-size receipt</a>
+                                    <div class="mt-3">
+                                        <x-proof-viewer :payment="$payment" label="View uploaded receipt" />
+                                    </div>
                                 @else
                                     <p class="mt-3 text-sm text-slate-500">No receipt was attached.</p>
                                 @endif

@@ -92,23 +92,6 @@
     <main class="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 md:px-8 md:py-8">
         {{ $slot }}
     </main>
-
-    <footer class="flex flex-col gap-3 border-t border-slate-200 bg-white px-4 py-4 text-[10px] text-slate-400 sm:flex-row sm:items-center sm:justify-between md:px-8">
-        <span>
-            © 2026 StallTrack Systems. All rights reserved.
-        </span>
-        <span class="flex flex-wrap gap-x-4 gap-y-2">
-            <a class="text-slate-400 no-underline" href="#">
-                Privacy Policy
-            </a>
-            <a class="text-slate-400 no-underline" href="#">
-                Terms of Service
-            </a>
-            <a class="text-slate-400 no-underline" href="#">
-                System Support
-            </a>
-        </span>
-    </footer>
     <script>
         document.addEventListener('click', (event) => {
             const menu = document.getElementById('admin-notification-menu');
