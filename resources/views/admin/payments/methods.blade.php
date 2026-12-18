@@ -8,7 +8,7 @@
     <section class="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div class="page-heading mb-0">
             <h1>Payment Methods</h1>
-            <p>Configure official E-Wallet and Maya receiving accounts, QR codes, and mobile numbers for vendor rent payments.</p>
+            <p>Vendors pay rent by Cash or E-Wallet. Configure the official E-Wallet receiving account, QR code, and mobile number here.</p>
         </div>
 
         <div class="flex flex-wrap gap-2">
@@ -46,7 +46,7 @@
                             <div>
                                 <h2 class="text-lg font-bold text-slate-900">{{ $provider }}</h2>
                                 <p class="text-xs text-slate-500">
-                                    {{ $provider === 'E-Wallet' ? 'Instant e-wallet & QR Ph receiving channel' : 'Maya Business wallet & QR Ph terminal' }}
+                                    Instant e-wallet &amp; QR Ph receiving channel
                                 </p>
                             </div>
                         </div>
@@ -147,15 +147,7 @@
                                 >{{ old("channels.{$provider}.instructions", $channel->instructions) }}</textarea>
                             </div>
 
-                            <label class="flex items-center gap-2 text-xs text-slate-600">
-                                <input
-                                    type="radio"
-                                    name="default_channel"
-                                    value="{{ $provider }}"
-                                    @checked(old('default_channel', $channels->first(fn ($item) => $item->is_default)?->provider ?? 'E-Wallet') === $provider)
-                                >
-                                Set as default checkout channel
-                            </label>
+                            <input type="hidden" name="default_channel" value="{{ $provider }}">
                         </div>
                     </div>
                 </article>

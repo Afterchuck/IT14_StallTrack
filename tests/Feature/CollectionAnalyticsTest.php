@@ -104,16 +104,19 @@ class CollectionAnalyticsTest extends TestCase
         $this->get(route('payments', $filters + ['page' => 2]))->assertViewHas('bills', fn ($bills): bool => $bills->count() === 2);
     }
 
-    public function test_receipt_status_assignment_and_unspecified_method_filters(): void
+    public function test_receipt_status_assignment_and_e_wallet_method_filter_includes_legacy_non_cash_payments(): void
     {
         $bill = Bill::factory()->create();
         Payment::factory()->for($bill->vendor)->for($bill)->create(['paid_at' => '2026-10-01', 'payment_method' => null]);
         Payment::factory()->create(['paid_at' => '2026-10-01', 'payment_method' => null, 'status' => 'Reversed']);
+        Payment::factory()->create(['paid_at' => '2026-10-01', 'payment_method' => 'Bank transfer', 'amount' => '50.00']);
+        Payment::factory()->create(['paid_at' => '2026-10-01', 'payment_method' => 'Cash', 'amount' => '999.00']);
         $this->actingAs(User::factory()->create(['role' => 'admin']));
 
-        $this->get(route('payments', ['method' => 'Unspecified', 'assignment' => 'unassigned', 'receipt_status' => 'Reversed', 'from' => '2026-10-01', 'to' => '2026-10-01']))
+        $this->get(route('payments', ['method' => 'E-Wallet', 'assignment' => 'unassigned', 'receipt_status' => 'Reversed', 'from' => '2026-10-01', 'to' => '2026-10-01']))
             ->assertViewHas('receipts', fn ($receipts): bool => $receipts->total() === 1 && $receipts->first()->status === 'Reversed')
-            ->assertViewHas('chart', fn (array $chart): bool => $chart['total'] === '100.00');
+            ->assertViewHas('chart', fn (array $chart): bool => $chart['total'] === '150.00');
+        $this->get(route('payments', ['method' => 'Bank transfer']))->assertSessionHasErrors('method');
     }
 
     #[DataProvider('invalidFilters')]
@@ -215,6 +218,24 @@ class CollectionAnalyticsTest extends TestCase
             ->assertViewHas('paidIncome', 20)->assertViewHas('stallCounts', fn (array $counts): bool => $counts['total'] === 1)
             ->assertViewHas('recentActivity', fn ($logs): bool => $logs->total() === 1);
         $this->get(route('reports', ['from' => '2026-11-01', 'to' => '2026-10-01']))->assertSessionHasErrors('to');
+    }
+
+    public function test_reports_activity_search_matches_staff_full_name_email_and_readable_action(): void
+    {
+        $staff = User::factory()->create(['role' => 'admin', 'first_name' => 'Juan', 'last_name' => 'Dela Cruz', 'email' => 'juan.staff@example.com']);
+        $other = User::factory()->create(['role' => 'admin', 'first_name' => 'Maria', 'last_name' => 'Santos']);
+        $match = ActivityLog::forceCreate(['user_id' => $staff->id, 'action' => 'bill_sent', 'description' => 'Sent October bill']);
+        ActivityLog::forceCreate(['user_id' => $other->id, 'action' => 'vendor_approved', 'description' => 'Approved vendor']);
+        $activityIds = fn (array $query) => $this->actingAs($staff)->get(route('reports', $query))
+            ->assertOk()->viewData('recentActivity')->pluck('id')->all();
+
+        $this->assertSame([$match->id], $activityIds(['search' => 'Juan Dela Cruz']));
+        $this->assertSame([$match->id], $activityIds(['search' => 'juan.staff@example']));
+        $this->assertSame([$match->id], $activityIds(['search' => 'bill sent']));
+        $this->actingAs($staff)->get(route('reports', ['period' => 'week']))->assertOk()
+            ->assertSee('>Bill sent</option>', false)
+            ->assertSee('data-report-period="week" aria-pressed="true"', false);
+        $this->get(route('reports', ['period' => 'decade']))->assertSessionHasErrors('period');
     }
 
     public function test_guest_and_vendor_cannot_access_admin_analytics(): void

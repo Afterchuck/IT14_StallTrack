@@ -187,7 +187,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const chartTitle = document.querySelector('[data-report-chart-title]');
         const periodButtons = document.querySelectorAll('[data-report-period]');
         const formatter = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
-        let activePeriod = 'month';
+        const periodInput = document.querySelector('[data-report-period-input]');
+        let activePeriod = periodInput?.value || 'month';
 
         const formatDate = (date) => {
             const year = date.getFullYear();
@@ -310,6 +311,10 @@ document.addEventListener('DOMContentLoaded', () => {
             button.addEventListener('click', () => {
                 activePeriod = button.dataset.reportPeriod;
                 const today = new Date();
+
+                if (periodInput) {
+                    periodInput.value = activePeriod;
+                }
 
                 if (fromInput) {
                     fromInput.value = formatDate(periodStart(activePeriod, today));

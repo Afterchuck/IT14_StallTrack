@@ -16,10 +16,10 @@ use Throwable;
  */
 class AdminPaymentMethodController extends Controller
 {
-    private const PROVIDERS = ['E-Wallet', 'Maya'];
+    private const PROVIDERS = ['E-Wallet'];
 
     /**
-     * Ensure both supported channels exist so the admin can configure either one.
+     * Ensure the E-Wallet channel exists so the admin can configure it; Cash needs no setup.
      */
     public function index(): View
     {
@@ -34,25 +34,19 @@ class AdminPaymentMethodController extends Controller
     }
 
     /**
-     * Save both channels together and remove replaced QR files only after the database update succeeds.
+     * Save the E-Wallet channel and remove a replaced QR file only after the database update succeeds.
      */
     public function update(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'default_channel' => ['required', 'in:E-Wallet,Maya'],
+            'default_channel' => ['required', 'in:E-Wallet'],
             'channels' => ['required', 'array'],
             'channels.E-Wallet' => ['required', 'array'],
-            'channels.Maya' => ['required', 'array'],
             'channels.E-Wallet.enabled' => ['required', 'boolean'],
-            'channels.Maya.enabled' => ['required', 'boolean'],
             'channels.E-Wallet.account_name' => ['nullable', 'string', 'max:120'],
-            'channels.Maya.account_name' => ['nullable', 'string', 'max:120'],
             'channels.E-Wallet.receiving_number' => ['nullable', 'string', 'max:40'],
-            'channels.Maya.receiving_number' => ['nullable', 'string', 'max:40'],
             'channels.E-Wallet.instructions' => ['nullable', 'string', 'max:500'],
-            'channels.Maya.instructions' => ['nullable', 'string', 'max:500'],
             'channels.E-Wallet.qr' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-            'channels.Maya.qr' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
         if (! $data['channels'][$data['default_channel']]['enabled']) {

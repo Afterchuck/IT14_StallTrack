@@ -33,14 +33,14 @@
     @endif
 
     <form method="GET" action="{{ route('payments') }}" class="mb-5 flex flex-wrap items-end gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-        <x-collection-query :except="['q', 'vendor_id']" />
+        <x-collection-query :except="['q', 'vendor_id', 'status']" />
         <label class="field grow">
             Search bills &amp; receipts
-            <input type="search" name="q" maxlength="100" value="{{ request('q') }}" placeholder="Vendor, email, stall, contract, receipt">
+            <input type="search" name="q" maxlength="100" value="{{ request('q') }}" placeholder="Vendor name, email, phone, stall, contract, receipt or reference no.">
         </label>
         <label class="field">
             Vendor
-            <select name="vendor_id">
+            <select name="vendor_id" onchange="this.form.requestSubmit()">
                 <option value="">All vendors</option>
                 @foreach ($vendors as $vendor)
                     <option value="{{ $vendor->id }}" @selected(request('vendor_id') == $vendor->id)>{{ $vendor->name }}</option>
@@ -77,9 +77,9 @@
             <label class="field">
                 Status
                 <select name="status">
-                    <option value="" @selected(request()->has('status') && !request('status'))>All bills</option>
+                    <option value="" @selected($billStatus === '')>All bills</option>
                     @foreach (['Outstanding', 'Unpaid', 'Partially paid', 'Fully paid', 'Overdue'] as $status)
-                        <option value="{{ $status }}" @selected(request('status', 'Outstanding') === $status)>{{ $status }}</option>
+                        <option value="{{ $status }}" @selected($billStatus === $status)>{{ $status }}</option>
                     @endforeach
                 </select>
             </label>

@@ -138,7 +138,7 @@ class CollectorController extends Controller
                 'vendor_name' => $lockedBill->vendor_name,
                 'amount' => Bill::decimal($amountCents),
                 'paid_at' => today(),
-                'payment_method' => $data['payment_method'] === 'Cash' ? 'Cash' : 'Bank transfer',
+                'payment_method' => $data['payment_method'] === 'Cash' ? 'Cash' : 'E-Wallet',
                 'notes' => 'Collected by collector via '.$data['payment_method'].'.',
                 'status' => 'Paid',
                 'recorded_by' => $request->user()->id,

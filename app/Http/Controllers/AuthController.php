@@ -325,7 +325,7 @@ class AuthController extends Controller
     {
         $vendor = $this->currentVendor();
         $bills = Bill::where('vendor_id', $vendor?->id ?? 0)->outstanding()->orderBy('due_date')->get();
-        $paymentChannels = PaymentChannel::query()
+        $paymentChannels = PaymentChannel::query()->where('provider', 'E-Wallet')
             ->where('is_enabled', true)
             ->whereNotNull('qr_path')
             ->orderByDesc('is_default')
@@ -443,7 +443,7 @@ class AuthController extends Controller
                     'vendor_name' => $vendor->name,
                     'amount' => Bill::decimal(Bill::cents((string) $validated['amount'])),
                     'paid_at' => today(),
-                    'payment_method' => PaymentChannel::where('is_enabled', true)->orderByDesc('is_default')->value('provider') ?? 'E-Wallet',
+                    'payment_method' => 'E-Wallet',
                     'reference_number' => $referenceNumber,
                     'account_name' => $validated['account_name'],
                     'proof_path' => $proofPath,
@@ -581,7 +581,7 @@ class AuthController extends Controller
      */
     public function storeVendorPayment(Request $request): RedirectResponse
     {
-        $paymentChannels = PaymentChannel::query()
+        $paymentChannels = PaymentChannel::query()->where('provider', 'E-Wallet')
             ->where('is_enabled', true)
             ->whereNotNull('qr_path')
             ->get();
@@ -1700,6 +1700,7 @@ class AuthController extends Controller
             'to' => ['nullable', 'date_format:Y-m-d'],
             'search' => ['nullable', 'string', 'max:100'],
             'action' => ['nullable', 'string', 'max:100'],
+            'period' => ['nullable', 'in:week,month,year'],
         ]);
         if ($request->filled('from') && $request->filled('to') && $request->input('from') > $request->input('to')) {
             throw ValidationException::withMessages(['to' => 'The end date must be on or after the start date.']);
@@ -1718,16 +1719,19 @@ class AuthController extends Controller
             ->groupBy(fn (Payment $payment): string => $payment->paid_at->format('Y-m-d'))
             ->map(fn ($dayPayments): array => [
                 'cash' => (float) $dayPayments->where('payment_method', 'Cash')->sum('amount'),
-                'digital' => (float) $dayPayments->whereIn('payment_method', ['Bank transfer', 'E-Wallet', 'Maya'])->sum('amount'),
-                'other' => (float) $dayPayments->reject(fn (Payment $payment): bool => in_array($payment->payment_method, ['Cash', 'Bank transfer', 'E-Wallet', 'Maya'], true))->sum('amount'),
+                'digital' => (float) $dayPayments->where('payment_method', '!==', 'Cash')->sum('amount'),
             ]);
-        $activity = ActivityLog::with('user')
-            ->when($request->filled('search'), fn ($query) => $query->where(function ($logs) use ($request): void {
-                $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($request->input('search'))).'%';
-                $logs->whereRaw("description LIKE ? ESCAPE '!'", [$term])
-                    ->orWhereRaw("action LIKE ? ESCAPE '!'", [$term])
-                    ->orWhereHas('user', fn ($users) => $users->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term]));
-            }))
+        $searchWords = array_slice(preg_split('/\s+/', trim((string) $request->input('search', '')), -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, 6);
+        $activity = ActivityLog::with('user');
+        foreach ($searchWords as $word) {
+            $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word).'%';
+            $activity->where(fn ($logs) => $logs->whereRaw("description LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("action LIKE ? ESCAPE '!'", [$term])
+                ->orWhereHas('user', fn ($users) => $users->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("email LIKE ? ESCAPE '!'", [$term])));
+        }
+        $activity
             ->when($request->filled('action'), fn ($query) => $query->where('action', $request->input('action')))
             ->when($request->filled('from'), fn ($query) => $query->whereDate('created_at', '>=', $request->input('from')))
             ->when($request->filled('to'), fn ($query) => $query->whereDate('created_at', '<=', $request->input('to')));
@@ -1746,10 +1750,9 @@ class AuthController extends Controller
             ],
             'paidIncome' => $payments->sum('amount'),
             'cashCollected' => $payments->where('payment_method', 'Cash')->sum('amount'),
-            'digitalCollected' => $payments->whereIn('payment_method', ['Bank transfer', 'E-Wallet', 'Maya'])->sum('amount'),
-            'otherCollected' => $payments->reject(fn (Payment $payment): bool => in_array($payment->payment_method, ['Cash', 'Bank transfer', 'E-Wallet', 'Maya'], true))->sum('amount'),
+            'digitalCollected' => $payments->where('payment_method', '!==', 'Cash')->sum('amount'),
             'outstandingBalance' => (clone $bills)->sum('amount') - (clone $bills)->sum('paid_amount'),
-            'sections' => Stall::distinct()->orderBy('market_section')->pluck('market_section'),
+            'sections' => Stall::whereNotNull('market_section')->where('market_section', '!=', '')->distinct()->orderBy('market_section')->pluck('market_section'),
             'actions' => ActivityLog::distinct()->orderBy('action')->pluck('action'),
             'sectionStats' => $stalls->groupBy('market_section')->map(fn ($sectionStalls, $section): array => [
                 'section' => $section ?: 'Unassigned',

@@ -42,7 +42,7 @@ class BillingController extends Controller
             'to' => ['nullable', 'date_format:Y-m-d'],
             'due_from' => ['nullable', 'date_format:Y-m-d'],
             'due_to' => ['nullable', 'date_format:Y-m-d'],
-            'method' => ['nullable', 'in:Cash,Bank transfer,Other,E-Wallet,Maya,QR Ph,BDO,BPI,Landbank,Unspecified'],
+            'method' => ['nullable', 'in:Cash,E-Wallet'],
             'receipt_status' => ['nullable', 'in:Paid,Recorded,Reversed'],
             'assignment' => ['nullable', 'in:linked,unassigned'],
             'sort' => ['nullable', 'in:due_asc,due_desc,newest,amount_desc'],
@@ -59,23 +59,25 @@ class BillingController extends Controller
             $query->where('vendor_id', $request->integer('vendor_id'));
             $payments->where('vendor_id', $request->integer('vendor_id'));
         }
-        if ($request->filled('q')) {
-            $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($request->input('q'))).'%';
+        foreach ($this->searchTerms((string) $request->input('q', '')) as $term) {
             $query->where(fn ($bills) => $bills->whereRaw("vendor_name LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("stall_number LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("contract_number LIKE ? ESCAPE '!'", [$term])
-                ->orWhereHas('vendor', fn ($vendors) => $vendors->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
-                ->orWhereHas('payments', fn ($receipts) => $receipts->whereRaw("receipt_number LIKE ? ESCAPE '!'", [$term])));
+                ->orWhereHas('vendor', fn ($vendors) => $this->whereVendorMatches($vendors, $term))
+                ->orWhereHas('payments', fn ($receipts) => $receipts->whereRaw("receipt_number LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("stalltrack_reference LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("reference_number LIKE ? ESCAPE '!'", [$term])));
             $payments->where(fn ($receipts) => $receipts->whereRaw("vendor_name LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("receipt_number LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("stalltrack_reference LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("reference_number LIKE ? ESCAPE '!'", [$term])
-                ->orWhereHas('vendor', fn ($vendors) => $vendors->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
+                ->orWhereHas('vendor', fn ($vendors) => $this->whereVendorMatches($vendors, $term))
                 ->orWhereHas('bill', fn ($bills) => $bills->whereRaw("stall_number LIKE ? ESCAPE '!'", [$term])->orWhereRaw("contract_number LIKE ? ESCAPE '!'", [$term])));
         }
         if ($request->filled('method')) {
-            $request->input('method') === 'Unspecified'
-                ? $payments->whereNull('payment_method')
-                : $payments->where('payment_method', $request->input('method'));
+            $request->input('method') === 'Cash'
+                ? $payments->where('payment_method', 'Cash')
+                : $payments->where(fn ($nonCash) => $nonCash->whereNull('payment_method')->orWhere('payment_method', '!=', 'Cash'));
         }
         $chart = $charts->build($payments, $request->input('group') ?: 'daily', $request->input('from'), $request->input('to'));
         $receipts = (clone $payments)->whereDate('paid_at', '>=', $chart['from'])->whereDate('paid_at', '<=', $chart['to'])
@@ -84,7 +86,9 @@ class BillingController extends Controller
             ->when($request->input('assignment') === 'unassigned', fn ($receipts) => $receipts->whereNull('bill_id'));
         $query->when($request->filled('due_from'), fn ($bills) => $bills->whereDate('due_date', '>=', $request->input('due_from')))
             ->when($request->filled('due_to'), fn ($bills) => $bills->whereDate('due_date', '<=', $request->input('due_to')));
-        switch ($request->input('status', 'Outstanding')) {
+        $isSearching = $request->filled('q') || $request->filled('vendor_id');
+        $billStatus = $request->has('status') ? (string) $request->input('status') : ($isSearching ? '' : 'Outstanding');
+        switch ($billStatus) {
             case 'Outstanding':
                 $query->outstanding();
                 break;
@@ -147,6 +151,7 @@ class BillingController extends Controller
 
         return view('admin.payments.index', [
             'bills' => $query->paginate(10)->withQueryString(),
+            'billStatus' => $billStatus,
             'vendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get(['id', 'first_name', 'last_name', 'stall_number', 'monthly_rent', 'billing_cycle']),
             'rentals' => Rental::with(['vendor', 'stall'])->orderBy('vendor_id')->get(),
             'balanceTotal' => (clone $summaryQuery)->sum('amount') - (clone $summaryQuery)->sum('paid_amount'),
@@ -159,10 +164,37 @@ class BillingController extends Controller
             'monthlyBilledTotal' => (clone $currentMonthBills)->sum('amount'),
             'monthlyBillCount' => (clone $currentMonthBills)->count(),
             'monthlyCashCollected' => (clone $currentMonthPayments)->where('payment_method', 'Cash')->sum('amount'),
-            'monthlyDigitalCollected' => (clone $currentMonthPayments)->whereIn('payment_method', ['Bank transfer', 'E-Wallet', 'Maya'])->sum('amount'),
+            'monthlyDigitalCollected' => (clone $currentMonthPayments)->where(fn ($nonCash) => $nonCash->whereNull('payment_method')->orWhere('payment_method', '!=', 'Cash'))->sum('amount'),
             'monthlyOverdueBalance' => (clone $overdueBills)->sum('amount') - (clone $overdueBills)->sum('paid_amount'),
             'overdueVendorCount' => (clone $overdueBills)->distinct('vendor_id')->count('vendor_id'),
         ]);
+    }
+
+    /**
+     * Split a search into escaped LIKE patterns, one per word, so "Juan Dela Cruz" matches across name columns.
+     *
+     * @return list<string>
+     */
+    private function searchTerms(string $search): array
+    {
+        $words = preg_split('/\s+/', trim($search), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return array_map(
+            fn (string $word): string => '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word).'%',
+            array_slice($words, 0, 6),
+        );
+    }
+
+    /**
+     * Match a vendor's name, contact details, or stall against an escaped LIKE pattern.
+     */
+    private function whereVendorMatches(Builder $vendors, string $term): Builder
+    {
+        return $vendors->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])
+            ->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term])
+            ->orWhereRaw("email LIKE ? ESCAPE '!'", [$term])
+            ->orWhereRaw("contact_number LIKE ? ESCAPE '!'", [$term])
+            ->orWhereRaw("stall_number LIKE ? ESCAPE '!'", [$term]);
     }
 
     /**
@@ -437,7 +469,7 @@ class BillingController extends Controller
         $data = $request->validate([
             'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
-            'payment_method' => ['required', 'in:Cash,Bank transfer,Other'],
+            'payment_method' => ['required', 'in:Cash,E-Wallet'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'confirmed' => ['accepted'],
         ]);

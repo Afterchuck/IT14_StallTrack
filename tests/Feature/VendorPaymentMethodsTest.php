@@ -19,7 +19,7 @@ class VendorPaymentMethodsTest extends TestCase
 
     public function test_vendor_sees_cash_and_only_admin_published_e_wallet_qr_codes(): void
     {
-        [$user, $vendor] = $this->vendorWithOutstandingBill();
+        [$user] = $this->vendorWithOutstandingBill();
         PaymentChannel::updateOrCreate(['provider' => 'E-Wallet'], [
             'is_enabled' => true,
             'is_default' => true,
@@ -30,7 +30,7 @@ class VendorPaymentMethodsTest extends TestCase
         PaymentChannel::create([
             'provider' => 'Maya',
             'is_enabled' => true,
-            'qr_path' => null,
+            'qr_path' => 'payment-channel-qrs/maya.png',
         ]);
 
         $this->actingAs($user)->get(route('vendor.dashboard'))
@@ -152,7 +152,7 @@ class VendorPaymentMethodsTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin']);
         $user = User::factory()->create(['role' => 'vendor']);
         $vendor = Vendor::factory()->for($user)->create();
-        Storage::fake('local');
+        $proofDisk = Storage::fake('local');
 
         $this->actingAs($user)->get(route('vendor.payment.create'))
             ->assertOk()
@@ -190,7 +190,7 @@ class VendorPaymentMethodsTest extends TestCase
             'status' => 'Pending Verification',
         ]);
         $payment = Payment::where('vendor_id', $vendor->id)->sole();
-        Storage::disk('local')->assertExists($payment->proof_path);
+        $proofDisk->assertExists($payment->proof_path);
 
         $notification = $vendor->notifications()->sole();
         $this->assertSame('e_wallet_payment_submitted', $notification->data['kind']);
@@ -209,7 +209,7 @@ class VendorPaymentMethodsTest extends TestCase
 
     public function test_e_wallet_payment_needs_only_a_published_wallet_then_receipt_and_details_through_payment_proof(): void
     {
-        Storage::fake('local');
+        $proofDisk = Storage::fake('local');
         [$user, $vendor, $bill] = $this->vendorWithOutstandingBill();
         $data = [
             'bill_id' => $bill->id,
@@ -244,7 +244,7 @@ class VendorPaymentMethodsTest extends TestCase
         $payment->refresh();
         $this->assertSame('EWALLET-123', $payment->reference_number);
         $this->assertSame('Vendor Account', $payment->account_name);
-        Storage::disk('local')->assertExists($payment->proof_path);
+        $proofDisk->assertExists($payment->proof_path);
 
         $this->actingAs($admin)->patch(route('payments.verifications.verify', $payment), ['confirmed' => 1])
             ->assertSessionHasNoErrors();
@@ -486,7 +486,7 @@ class VendorPaymentMethodsTest extends TestCase
 
     public function test_payment_proof_is_added_to_the_latest_e_wallet_payment_waiting_for_proof(): void
     {
-        Storage::fake('local');
+        $proofDisk = Storage::fake('local');
         $admin = User::factory()->create(['role' => 'admin']);
         [$user, $vendor, $bill] = $this->vendorWithOutstandingBill();
         $payment = Payment::factory()->for($vendor)->create([
@@ -517,7 +517,7 @@ class VendorPaymentMethodsTest extends TestCase
         $this->assertSame('Pending Verification', $payment->status);
         $this->assertSame(1, Payment::where('vendor_id', $vendor->id)->count());
         $this->assertSame('0.00', $bill->fresh()->paid_amount);
-        Storage::disk('local')->assertExists($payment->proof_path);
+        $proofDisk->assertExists($payment->proof_path);
 
         $this->actingAs($admin)->get(route('payments.verifications'))
             ->assertOk()
@@ -528,7 +528,7 @@ class VendorPaymentMethodsTest extends TestCase
 
     public function test_vendor_uploads_a_receipt_for_a_chosen_pending_e_wallet_payment_from_the_payments_list(): void
     {
-        Storage::fake('local');
+        $proofDisk = Storage::fake('local');
         [$user, $vendor, $bill] = $this->vendorWithOutstandingBill();
         $pending = fn (string $amount): Payment => Payment::factory()->for($vendor)->create([
             'amount' => $amount, 'payment_method' => 'E-Wallet', 'submission_bill_id' => $bill->id, 'status' => 'Pending Verification',
@@ -553,7 +553,7 @@ class VendorPaymentMethodsTest extends TestCase
         ])->assertRedirect(route('vendor.payments'))->assertSessionHasNoErrors();
 
         $this->assertSame('ROW-REF-1', $older->fresh()->reference_number);
-        Storage::disk('local')->assertExists($older->fresh()->proof_path);
+        $proofDisk->assertExists($older->fresh()->proof_path);
         $this->assertNull($newer->fresh()->reference_number);
         $this->assertSame(4, Payment::count());
         $this->get(route('vendor.payments'))->assertOk()->assertSee('Replace receipt');
@@ -587,7 +587,7 @@ class VendorPaymentMethodsTest extends TestCase
 
     public function test_payment_proof_without_a_payment_waiting_for_proof_creates_a_new_e_wallet_submission(): void
     {
-        Storage::fake('local');
+        $proofDisk = Storage::fake('local');
         $admin = User::factory()->create(['role' => 'admin']);
         [$user, $vendor, $bill] = $this->vendorWithOutstandingBill();
         $proof = [
@@ -618,8 +618,27 @@ class VendorPaymentMethodsTest extends TestCase
         $this->assertSame('NEW-PROOF-1', $payment->reference_number);
         $this->assertSame($bill->id, $payment->submission_bill_id);
         $this->assertSame('0.00', $bill->fresh()->paid_amount);
-        Storage::disk('local')->assertExists($payment->proof_path);
+        $proofDisk->assertExists($payment->proof_path);
         $this->assertSame('vendor_payment_submitted', $admin->notifications()->sole()->data['kind']);
+    }
+
+    public function test_admin_configures_only_the_e_wallet_channel(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)->get(route('payment-methods.index'))
+            ->assertOk()->assertSee('E-Wallet')->assertDontSee('Maya');
+        $this->put(route('payment-methods.update'), [
+            'default_channel' => 'E-Wallet',
+            'channels' => ['E-Wallet' => ['enabled' => 1, 'account_name' => 'Trade Center', 'receiving_number' => '+639171234567']],
+        ])->assertSessionHasNoErrors()->assertRedirect(route('payment-methods.index'));
+        $this->put(route('payment-methods.update'), [
+            'default_channel' => 'Maya',
+            'channels' => ['E-Wallet' => ['enabled' => 1]],
+        ])->assertSessionHasErrors('default_channel');
+
+        $this->assertDatabaseHas('payment_channels', ['provider' => 'E-Wallet', 'account_name' => 'Trade Center', 'is_default' => true]);
+        $this->assertDatabaseMissing('payment_channels', ['provider' => 'Maya']);
     }
 
     /** @return array{0: User, 1: Vendor, 2: Bill} */

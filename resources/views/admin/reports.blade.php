@@ -4,24 +4,26 @@
             <h1>Reports</h1>
             <p>Review registration, occupancy, collections, and treasury activity.</p>
         </div>
+        @php($reportPeriod = in_array(request('period'), ['week', 'month', 'year'], true) ? request('period') : 'month')
         <div class="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-sm shadow-sm" role="group" aria-label="Collection timeframe">
-            <button type="button" class="rounded-md px-4 py-2 text-slate-500 hover:bg-slate-100" data-report-period="week" aria-pressed="false">Weeks</button>
-            <button type="button" class="rounded-md bg-emerald-700 px-4 py-2 font-semibold text-white" data-report-period="month" aria-pressed="true">Months</button>
-            <button type="button" class="rounded-md px-4 py-2 text-slate-500 hover:bg-slate-100" data-report-period="year" aria-pressed="false">Yearly</button>
+            @foreach (['week' => 'Weeks', 'month' => 'Months', 'year' => 'Yearly'] as $period => $label)
+                <button type="button" @class(['rounded-md px-4 py-2', 'bg-emerald-700 font-semibold text-white' => $reportPeriod === $period, 'text-slate-500 hover:bg-slate-100' => $reportPeriod !== $period]) data-report-period="{{ $period }}" aria-pressed="{{ $reportPeriod === $period ? 'true' : 'false' }}">{{ $label }}</button>
+            @endforeach
         </div>
     </section>
 
     @if ($errors->any())<div class="form-alert mb-4" role="alert">{{ $errors->first() }}</div>@endif
     <form method="GET" action="{{ route('reports') }}" class="mb-5 grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-2 xl:grid-cols-5">
-        <label class="field">Section<select name="section"><option value="">All sections</option>@foreach ($sections as $section)<option value="{{ $section }}" @selected(request('section') === $section)>{{ $section }}</option>@endforeach</select></label>
+        <input type="hidden" name="period" value="{{ $reportPeriod }}" data-report-period-input>
+        <label class="field">Section<select name="section" onchange="this.form.requestSubmit()"><option value="">All sections</option>@foreach ($sections as $section)<option value="{{ $section }}" @selected(request('section') === $section)>{{ $section }}</option>@endforeach</select></label>
         <label class="field">From<input type="date" name="from" value="{{ request('from') }}"></label>
         <label class="field">To<input type="date" name="to" value="{{ request('to') }}"></label>
-        <label class="field">Search activity<input type="search" name="search" maxlength="100" value="{{ request('search') }}" placeholder="Description, action, staff"></label>
-        <label class="field">Action<select name="action"><option value="">All actions</option>@foreach ($actions as $action)<option value="{{ $action }}" @selected(request('action') === $action)>{{ ucfirst($action) }}</option>@endforeach</select></label>
+        <label class="field">Search activity<input type="search" name="search" maxlength="100" value="{{ request('search') }}" placeholder="Description, action, staff name or email"></label>
+        <label class="field">Action<select name="action" onchange="this.form.requestSubmit()"><option value="">All actions</option>@foreach ($actions as $action)<option value="{{ $action }}" @selected(request('action') === $action)>{{ ucfirst(str_replace('_', ' ', $action)) }}</option>@endforeach</select></label>
         <div class="flex items-center gap-4 md:col-span-2 xl:col-span-5">
             <button type="submit" class="app-btn-primary">Filter reports</button><a class="text-sm font-semibold text-emerald-700" href="{{ route('reports') }}">Reset</a>
         </div>
-        <p class="m-0 text-xs text-slate-500 md:col-span-2 xl:col-span-5">Timeframe buttons update collection totals and the chart instantly. Click Filter reports to apply dates to activity too. Section filters current stall/vendor statistics and balances.</p>
+        <p class="m-0 text-xs text-slate-500 md:col-span-2 xl:col-span-5">Timeframe buttons update collection totals and the chart instantly. Click Filter reports to apply dates to activity too. Section and Action apply as soon as you pick them; press Enter in Search activity to search.</p>
     </form>
 
     <section class="vendor-summary-grid mb-5" aria-label="Report summary">
@@ -61,10 +63,9 @@
     </section>
 
     <section class="vendor-summary-grid mb-5" aria-label="Collection breakdown">
-        <article><small>Total collected</small><strong data-collection-total>?{{ number_format((float) $paidIncome, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Confirmed payments in selected period</span></article>
-        <article><small>Cash on hand</small><strong class="text-emerald-700" data-collection-cash>?{{ number_format((float) $cashCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Payments recorded as cash</span></article>
-        <article><small>Digital / E-wallet</small><strong data-collection-digital>?{{ number_format((float) $digitalCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Bank transfer, E-Wallet, and Maya</span></article>
-        <article><small>Other / unclassified</small><strong data-collection-other>?{{ number_format((float) $otherCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Methods not categorized above</span></article>
+        <article><small>Total collected</small><strong data-collection-total>₱{{ number_format((float) $paidIncome, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Confirmed payments in selected period</span></article>
+        <article><small>Cash on hand</small><strong class="text-emerald-700" data-collection-cash>₱{{ number_format((float) $cashCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Payments recorded as cash</span></article>
+        <article><small>Digital / E-wallet</small><strong data-collection-digital>₱{{ number_format((float) $digitalCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">All non-cash payments</span></article>
     </section>
 
     <section class="vendor-directory-card">

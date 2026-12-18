@@ -272,6 +272,24 @@ class BillingTest extends TestCase
         $this->assertSame('Paid', $payment->fresh()->status);
     }
 
+    public function test_collections_search_matches_full_names_and_receipts_across_all_bill_statuses(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $juan = Vendor::factory()->create(['first_name' => 'Juan', 'last_name' => 'Dela Cruz', 'contact_number' => '+639171234567']);
+        $paidBill = Bill::factory()->for($juan)->create(['vendor_name' => 'Juan Dela Cruz', 'paid_amount' => '3500.00']);
+        $otherBill = Bill::factory()->create(['vendor_name' => 'Maria Santos']);
+        Payment::factory()->for($juan)->create(['bill_id' => $paidBill->id, 'receipt_number' => 'RCT-SEARCH-001']);
+        $matchedBillIds = fn (array $query) => $this->actingAs($admin)->get(route('payments', $query))
+            ->assertOk()->viewData('bills')->pluck('id')->all();
+
+        $this->assertSame([$paidBill->id], $matchedBillIds(['q' => 'Juan Dela Cruz']));
+        $this->assertSame([$paidBill->id], $matchedBillIds(['q' => 'rct-search-001']));
+        $this->assertSame([$paidBill->id], $matchedBillIds(['q' => '9171234567']));
+        $this->assertSame([$paidBill->id], $matchedBillIds(['vendor_id' => $juan->id]));
+        $this->assertSame([], $matchedBillIds(['q' => 'Juan', 'status' => 'Outstanding']));
+        $this->assertSame([$otherBill->id], $matchedBillIds([]));
+    }
+
     /** @return array{amount: string, paid_at: string, payment_method: string, confirmed: int} */
     private function paymentData(string $amount): array
     {
