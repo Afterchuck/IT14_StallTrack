@@ -1,5 +1,4 @@
 <x-layouts.admin title="Vendor Account" active="vendors">
-    <div class="form-back"><a href="{{ route('vendors.index') }}">← Back to vendors</a></div>
     <section class="page-heading">
         <div>
             <h1>{{ $vendor->name }}</h1>
@@ -21,7 +20,7 @@
                     <div><dt class="text-slate-500">Linked stall</dt><dd class="mt-1 font-semibold text-slate-800">{{ $vendor->stall_number }}</dd></div>
                     <div><dt class="text-slate-500">Section</dt><dd class="mt-1 font-semibold text-slate-800">{{ $vendor->market_section }}</dd></div>
                     <div><dt class="text-slate-500">Rental rate</dt><dd class="mt-1 font-semibold text-slate-800">₱{{ number_format((float) $vendor->monthly_rent, 2) }} / {{ strtolower($vendor->billing_cycle) }}</dd></div>
-                    <div><dt class="text-slate-500">Contract period</dt><dd class="mt-1 font-semibold text-slate-800">{{ $vendor->contract_start_date?->format('M d, Y') }} – {{ $vendor->contract_end_date?->format('M d, Y') }}</dd></div>
+                    <div><dt class="text-slate-500">Rental period</dt><dd class="mt-1 font-semibold text-slate-800">{{ $vendor->contract_start_date?->format('M d, Y') }} – {{ $vendor->contract_end_date?->format('M d, Y') ?? ($vendor->status === 'Active' ? 'Month-to-month' : 'Not currently renting') }}</dd></div>
                     <div class="md:col-span-2"><dt class="text-slate-500">Address</dt><dd class="mt-1 font-semibold text-slate-800">{{ $vendor->residential_address ?: 'Not provided' }}</dd></div>
                 </dl>
             </section>

@@ -75,11 +75,13 @@
                     {{ $title }}
                 </strong>
                 <div class="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-3">
-                    @php($headerVendor = auth()->user()->vendor)
+                    @php
+                        $headerVendor = auth()->user()->vendor;
+                    @endphp
                     <span class="flex items-center gap-2 text-xs font-medium text-slate-600">
                         <span class="size-2 rounded-full {{ $headerVendor?->status === 'Active' ? 'bg-emerald-500' : 'bg-amber-400' }}"></span>
-                        @if ($headerVendor?->status === 'Active' && $headerVendor?->contract_end_date)
-                            Lease active until {{ $headerVendor->contract_end_date->format('M Y') }}
+                        @if ($headerVendor?->status === 'Active')
+                            Monthly rental active
                         @else
                             Lease {{ $headerVendor?->status ?: 'pending' }}
                         @endif
@@ -140,6 +142,18 @@
                     ]) href="{{ $url }}">{{ $label }}</a>
                 @endforeach
             </nav>
+
+            @php
+                $vendorBackLink = match (request()->route()?->getName()) {
+                    'vendor.payment.create', 'vendor.payment.submitted', 'vendor.payment.receipt', 'vendor.bills.show' => ['href' => route('vendor.payments'), 'label' => 'Back to payments'],
+                    default => null,
+                };
+            @endphp
+            @if ($vendorBackLink)
+                <div class="relative z-10 mx-auto -mb-4 max-w-6xl px-4 pt-5 sm:px-5 md:-mb-8 md:px-8">
+                    <x-page-back-link :href="$vendorBackLink['href']" :label="$vendorBackLink['label']" />
+                </div>
+            @endif
 
             {{ $slot }}
 

@@ -723,9 +723,9 @@ class AuthController extends Controller
             'residential_address' => ['nullable', 'string', 'max:1000'],
             'market_section' => ['nullable', 'string', 'max:100'],
             'monthly_rent' => ['nullable', 'numeric', 'min:0'],
-            'billing_cycle' => ['required', 'in:Monthly,Quarterly,Bi-weekly,Weekly'],
+            'billing_cycle' => ['required', 'in:Monthly'],
             'contract_start_date' => ['required', 'date'],
-            'contract_end_date' => ['required', 'date', 'after_or_equal:contract_start_date'],
+            'contract_end_date' => ['nullable', 'date', 'after_or_equal:contract_start_date'],
             'status' => ['required', 'in:Active,Inactive'],
         ]);
         $validated['stall_number'] = $validated['stall_number'] ?? null;
@@ -740,6 +740,11 @@ class AuthController extends Controller
             $newStall = filled($validated['stall_number'])
                 ? Stall::query()->lockForUpdate()->where('stall_number', $validated['stall_number'])->firstOrFail()
                 : null;
+            if ($newStall?->monthly_rate !== null) {
+                $validated['monthly_rent'] = $newStall->monthly_rate;
+            } elseif ($newStall && $validated['status'] === 'Active') {
+                throw ValidationException::withMessages(['stall_number' => 'Set a rental rate for the selected stall before assigning it.']);
+            }
             $existingRentalId = $newStall
                 ? Rental::query()
                     ->where('vendor_id', $vendor->id)
@@ -752,7 +757,7 @@ class AuthController extends Controller
                 $this->ensureStallAvailable($newStall, $existingRentalId);
             }
 
-            $vendor->update([...$validated, 'contract_until' => $validated['contract_end_date']]);
+            $vendor->update([...$validated, 'contract_end_date' => null, 'contract_until' => null]);
             Payment::where('vendor_id', $vendor->id)->update(['vendor_name' => $vendor->name]);
 
             $vendorUser = $vendor->user()->where('role', 'vendor')->first();
@@ -764,11 +769,12 @@ class AuthController extends Controller
                 }
                 Rental::where('vendor_id', $vendor->id)
                     ->whereHas('stall', fn ($q) => $q->where('stall_number', $oldStallNumber))
-                    ->update(['status' => 'Terminated']);
+                    ->update(['status' => 'Terminated', 'end_date' => today()]);
             }
 
             if (! $newStall) {
-                Rental::where('vendor_id', $vendor->id)->where('status', 'Active')->update(['status' => 'Terminated']);
+                Rental::where('vendor_id', $vendor->id)->where('status', 'Active')->update(['status' => 'Terminated', 'end_date' => today()]);
+                $this->clearVendorAssignmentIfUnoccupied($vendor);
 
                 return;
             }
@@ -783,14 +789,15 @@ class AuthController extends Controller
                     ],
                     [
                         'start_date' => $vendor->contract_start_date,
-                        'end_date' => $vendor->contract_end_date,
+                        'end_date' => null,
                         'rent_amount' => $vendor->monthly_rent,
                         'billing_cycle' => $vendor->billing_cycle,
                         'status' => 'Active',
                     ]
                 );
             } else {
-                Rental::where('vendor_id', $vendor->id)->where('status', 'Active')->update(['status' => 'Terminated']);
+                Rental::where('vendor_id', $vendor->id)->where('status', 'Active')->update(['status' => 'Terminated', 'end_date' => today()]);
+                $this->clearVendorAssignmentIfUnoccupied($vendor);
             }
         });
 
@@ -1252,10 +1259,8 @@ class AuthController extends Controller
         $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', 'in:Active,Pending,Expired,Terminated,Inactive'],
-            'cycle' => ['nullable', 'in:Monthly,Quarterly,Weekly,Bi-weekly'],
         ]);
-        $query = Rental::with(['vendor', 'stall'])->withCount('bills')->latest('start_date')->latest('id')
-            ->when($request->filled('cycle'), fn ($rentals) => $rentals->where('billing_cycle', $request->input('cycle')));
+        $query = Rental::with(['vendor', 'stall'])->withCount('bills')->latest('start_date')->latest('id');
 
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
@@ -1298,9 +1303,7 @@ class AuthController extends Controller
             'vendor_id' => ['required', 'exists:vendors,id'],
             'stall_id' => ['required', 'exists:stalls,id'],
             'start_date' => ['required', 'date'],
-            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
-            'rent_amount' => ['required', 'numeric', 'min:0'],
-            'billing_cycle' => ['required', 'in:Monthly,Quarterly,Bi-weekly,Weekly'],
+            'billing_cycle' => ['required', 'in:Monthly'],
             'status' => ['required', 'in:Active,Inactive,Pending'],
             'send_initial_bill' => ['nullable', 'boolean'],
             'initial_bill_due_date' => ['nullable', 'required_if:send_initial_bill,1', 'date', 'after_or_equal:start_date'],
@@ -1308,7 +1311,7 @@ class AuthController extends Controller
 
         $sendInitialBill = $request->boolean('send_initial_bill');
         $rentalData = collect($validated)->only([
-            'vendor_id', 'stall_id', 'start_date', 'end_date', 'rent_amount', 'billing_cycle', 'status',
+            'vendor_id', 'stall_id', 'start_date', 'billing_cycle', 'status',
         ])->all();
 
         [$rental, $initialBill] = DB::transaction(function () use ($rentalData, $validated, $sendInitialBill, $request): array {
@@ -1318,17 +1321,25 @@ class AuthController extends Controller
                 ]);
             }
 
-            if ($sendInitialBill && (float) $rentalData['rent_amount'] <= 0) {
-                throw ValidationException::withMessages([
-                    'rent_amount' => 'Set a positive rental rate before sending the first bill.',
-                ]);
-            }
-
             $stall = Stall::query()->lockForUpdate()->findOrFail($rentalData['stall_id']);
             $vendor = Vendor::query()->lockForUpdate()->findOrFail($rentalData['vendor_id']);
 
             $this->ensureStallAvailable($stall);
             $this->ensureVendorHasNoActiveRental($vendor);
+
+            if ($stall->monthly_rate === null) {
+                throw ValidationException::withMessages([
+                    'stall_id' => 'Set a rental rate for the selected stall before assigning it.',
+                ]);
+            }
+
+            $rentalData['rent_amount'] = $stall->monthly_rate;
+
+            if ($sendInitialBill && (float) $rentalData['rent_amount'] <= 0) {
+                throw ValidationException::withMessages([
+                    'rent_amount' => 'Set a positive rental rate before sending the first bill.',
+                ]);
+            }
 
             $rental = Rental::create($rentalData);
 
@@ -1343,8 +1354,8 @@ class AuthController extends Controller
                     'monthly_rent' => $rentalData['rent_amount'],
                     'billing_cycle' => $rentalData['billing_cycle'],
                     'contract_start_date' => $rentalData['start_date'],
-                    'contract_end_date' => $rentalData['end_date'],
-                    'contract_until' => $rentalData['end_date'],
+                    'contract_end_date' => null,
+                    'contract_until' => null,
                     'status' => 'Active',
                 ]);
             }
@@ -1356,7 +1367,7 @@ class AuthController extends Controller
             $period = $rental->billingPeriod($rentalData['start_date']);
             if ($period['partial']) {
                 throw ValidationException::withMessages([
-                    'end_date' => 'The contract must cover one complete billing period before its first bill can be sent.',
+                    'start_date' => 'Choose a date that starts a complete monthly billing period before sending the first bill.',
                 ]);
             }
 
@@ -1410,15 +1421,20 @@ class AuthController extends Controller
             'vendor_id' => ['required', 'exists:vendors,id'],
             'stall_id' => ['required', 'exists:stalls,id'],
             'start_date' => ['required', 'date'],
-            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
-            'rent_amount' => ['required', 'numeric', 'min:0'],
-            'billing_cycle' => ['required', 'in:Monthly,Quarterly,Bi-weekly,Weekly'],
+            'billing_cycle' => ['required', 'in:Monthly'],
             'status' => ['required', 'in:Active,Expired,Terminated,Pending,Inactive'],
         ]);
 
         DB::transaction(function () use ($validated, $rental): void {
             $oldStall = Stall::query()->lockForUpdate()->findOrFail($rental->stall_id);
             $newStall = Stall::query()->lockForUpdate()->findOrFail($validated['stall_id']);
+            $validated['rent_amount'] = $newStall->monthly_rate ?? ($newStall->id === $rental->stall_id ? $rental->rent_amount : null);
+            if ($validated['rent_amount'] === null) {
+                throw ValidationException::withMessages(['stall_id' => 'Set a rental rate for the selected stall before assigning it.']);
+            }
+            $validated['end_date'] = $validated['status'] === 'Active'
+                ? null
+                : ($rental->status === 'Active' ? today() : $rental->end_date);
             $vendor = Vendor::query()->lockForUpdate()->findOrFail($validated['vendor_id']);
 
             if ($newStall->id !== $oldStall->id || $validated['status'] === 'Active') {
@@ -1447,6 +1463,36 @@ class AuthController extends Controller
         $this->recordActivity('updated', $rental, "Updated rental contract {$rental->contract_number}.");
 
         return redirect()->route('rentals')->with('success', "Rental contract {$rental->contract_number} updated successfully.");
+    }
+
+    public function endRental(Rental $rental): RedirectResponse
+    {
+        $stall = DB::transaction(function () use ($rental): Stall {
+            $lockedRental = Rental::query()->lockForUpdate()->findOrFail($rental->id);
+            $vendor = Vendor::query()->lockForUpdate()->findOrFail($lockedRental->vendor_id);
+            $stall = Stall::query()->lockForUpdate()->findOrFail($lockedRental->stall_id);
+
+            if ($lockedRental->status !== 'Active') {
+                throw ValidationException::withMessages(['rental' => 'Only an active rental can be ended.']);
+            }
+
+            $lockedRental->update([
+                'end_date' => today(),
+                'status' => 'Terminated',
+            ]);
+
+            if (! Rental::query()->active()->where('stall_id', $stall->id)->exists()) {
+                $stall->update(['status' => 'Available']);
+            }
+
+            $this->clearVendorAssignmentIfUnoccupied($vendor);
+
+            return $stall;
+        });
+
+        $this->recordActivity('updated', $rental, "Ended rental contract {$rental->contract_number}; vendor left stall {$stall->stall_number}.");
+
+        return redirect()->route('rentals')->with('success', "Rental contract {$rental->contract_number} ended and stall {$stall->stall_number} released.");
     }
 
     public function destroyRental(Rental $rental): RedirectResponse
@@ -1820,8 +1866,8 @@ class AuthController extends Controller
             'monthly_rent' => $rentalData['rent_amount'],
             'billing_cycle' => $rentalData['billing_cycle'],
             'contract_start_date' => $rentalData['start_date'],
-            'contract_end_date' => $rentalData['end_date'],
-            'contract_until' => $rentalData['end_date'],
+            'contract_end_date' => null,
+            'contract_until' => null,
             'status' => 'Active',
         ]);
     }
@@ -1832,7 +1878,7 @@ class AuthController extends Controller
             ->active()
             ->where('vendor_id', $vendor->id)
             ->with('stall')
-            ->latest('end_date')
+            ->latest('start_date')
             ->first();
 
         if ($activeRental?->stall) {
@@ -1840,15 +1886,22 @@ class AuthController extends Controller
                 'rent_amount' => $activeRental->rent_amount,
                 'billing_cycle' => $activeRental->billing_cycle,
                 'start_date' => $activeRental->start_date,
-                'end_date' => $activeRental->end_date,
             ]);
 
             return;
         }
 
+        $latestEndedRental = Rental::query()
+            ->where('vendor_id', $vendor->id)
+            ->whereNotNull('end_date')
+            ->latest('end_date')
+            ->first();
+
         $vendor->update([
             'stall_number' => null,
             'market_section' => null,
+            'contract_end_date' => $latestEndedRental?->end_date,
+            'contract_until' => $latestEndedRental?->end_date,
             'status' => 'Inactive',
         ]);
     }

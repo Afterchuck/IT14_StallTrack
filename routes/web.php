@@ -71,6 +71,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/rentals', [AuthController::class, 'rentals'])->name('rentals');
     Route::post('/rentals', [AuthController::class, 'storeRental'])->name('rentals.store');
     Route::put('/rentals/{rental}', [AuthController::class, 'updateRental'])->name('rentals.update');
+    Route::post('/rentals/{rental}/end', [AuthController::class, 'endRental'])->name('rentals.end');
     Route::delete('/rentals/{rental}', [AuthController::class, 'destroyRental'])->name('rentals.destroy');
     Route::post('/vendors', [AuthController::class, 'storeVendor'])->name('vendors.store');
     Route::put('/vendors/{vendor}', [AuthController::class, 'updateVendor'])->name('vendors.update');

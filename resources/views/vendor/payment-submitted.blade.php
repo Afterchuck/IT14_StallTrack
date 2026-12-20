@@ -27,7 +27,6 @@
             <div class="mt-6 flex flex-wrap justify-center gap-3">
                 @if ($payment->hasOfficialReceipt() || $payment->hasSubmissionReceipt())<a class="rounded-md bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white no-underline" href="{{ route('vendor.payment.receipt.download', $payment) }}">Download receipt</a>@endif
                 <a class="rounded-md border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 no-underline" href="{{ route('vendor.payments') }}">View payment history</a>
-                <a class="rounded-md border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 no-underline" href="{{ route('vendor.dashboard') }}">Back to dashboard</a>
             </div>
             <p class="mb-0 mt-6 text-xs text-slate-500">{{ $payment->status === 'Paid' ? 'This payment has been verified. Open the receipt page to print your official payment record.' : 'This page confirms receipt of your submission only. It is not an official payment receipt.' }}</p>
         </article>

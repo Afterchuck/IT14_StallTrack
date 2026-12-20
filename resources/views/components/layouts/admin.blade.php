@@ -90,6 +90,23 @@
     </header>
 
     <main class="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 md:px-8 md:py-8">
+        @php
+            $currentRouteName = request()->route()?->getName();
+            $backLink = match ($currentRouteName) {
+                'vendors.create', 'vendors.show' => ['href' => route('vendors.index'), 'label' => 'Back to vendors'],
+                'vendors.edit' => ['href' => route('vendors.show', request()->route('vendor')), 'label' => 'Back to vendor account'],
+                'announcements.edit' => ['href' => route('announcements'), 'label' => 'Back to announcements'],
+                'admin.support.show' => ['href' => route('admin.notifications'), 'label' => 'Back to notifications'],
+                'payments.verifications', 'payment-methods.index', 'rental-billing' => ['href' => route('payments'), 'label' => 'Back to collections'],
+                'rental-billing.preview' => ['href' => route('rental-billing', ['billing_date' => request()->query('billing_date', today()->toDateString())]), 'label' => 'Back to rental billing'],
+                'bills.show' => ['href' => route('payments', ['vendor_id' => request()->route('bill')->vendor_id]), 'label' => 'Back to collections'],
+                'due-dates', 'admin.notifications' => ['href' => route('dashboard'), 'label' => 'Back to dashboard'],
+                default => null,
+            };
+        @endphp
+        @if ($backLink)
+            <x-page-back-link :href="$backLink['href']" :label="$backLink['label']" />
+        @endif
         {{ $slot }}
     </main>
 

@@ -9,13 +9,12 @@
     <section class="dashboard-panel">
         <form method="GET" action="{{ route('rental-billing') }}" class="mb-5 flex flex-wrap items-end gap-4">
             <label class="field">Search rentals<input type="search" name="search" maxlength="100" value="{{ request('search') }}" placeholder="Vendor, email, stall, contract, section"></label>
-            <label class="field">Billing cycle<select name="cycle"><option value="">All cycles</option>@foreach (['Monthly', 'Quarterly', 'Weekly', 'Bi-weekly'] as $cycle)<option @selected(request('cycle') === $cycle)>{{ $cycle }}</option>@endforeach</select></label>
             <label class="field">Date within billing period<input type="date" name="billing_date" value="{{ $billingDate }}" required></label>
             <label class="field">Vendor<select name="vendor_id"><option value="">All vendors</option>@foreach ($vendors as $vendor)<option value="{{ $vendor->id }}" @selected(request('vendor_id') == $vendor->id)>{{ $vendor->name }}</option>@endforeach</select></label>
             <button type="submit" class="app-btn-primary">Show rentals</button>
             <a href="{{ route('rental-billing') }}">Reset</a>
         </form>
-        <p class="mb-4 text-sm text-slate-500">Periods follow each contract’s start date and billing cycle. “Ready to review” is not yet a bill or a debt. Previously issued bills are never recalculated.</p>
+        <p class="mb-4 text-sm text-slate-500">Periods follow each rental's start date and continue monthly until the vendor leaves. “Ready to review” is not yet a bill or a debt. Previously issued bills are never recalculated.</p>
         <div class="dashboard-table-wrap"><table class="dashboard-table">
             <thead><tr><th>Vendor</th><th>Stall &amp; contract</th><th>Agreed rent</th><th>Billing period</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>
@@ -24,7 +23,7 @@
                 <tr>
                     <td><strong>{{ $rental->vendor->name }}</strong><small>{{ $rental->vendor->email }}</small><small>{{ $rental->vendor->contact_number }}</small></td>
                     <td><strong>{{ $rental->stall->stall_number }} · {{ $rental->stall->market_section }}</strong><small>{{ $rental->stall->location }} · {{ $rental->stall->dimensions }}</small><small>{{ $rental->contract_number }}</small></td>
-                    <td>₱{{ number_format((float) $rental->rent_amount, 2) }}<small>{{ $rental->billing_cycle }}</small></td>
+                    <td>₱{{ number_format((float) $rental->rent_amount, 2) }}<small>{{ $rental->billing_cycle === 'Monthly' ? 'per month' : $rental->billing_cycle.' legacy cycle' }}</small></td>
                     <td>@if ($row['period']){{ $row['period']['start']->format('M d, Y') }} – {{ $row['period']['end']->format('M d, Y') }}
                         <small>@if ($row['bill'])Due {{ $row['bill']->due_date->format('M d, Y') }}
                             @elseif ($rental->billing_due_days !== null)Due {{ $row['period']['start']->addDays($rental->billing_due_days)->format('M d, Y') }}

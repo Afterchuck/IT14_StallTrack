@@ -1,6 +1,5 @@
 <x-layouts.admin title="Support request" active="notifications">
     <div class="mx-auto grid max-w-3xl gap-5">
-        <a href="{{ route('admin.notifications') }}" class="text-sm font-semibold text-emerald-700">Back to notifications</a>
         @if (session('success'))
             <p role="status" class="rounded-md bg-emerald-50 p-4 text-emerald-800">{{ session('success') }}</p>
         @endif

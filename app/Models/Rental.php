@@ -38,7 +38,7 @@ class Rental extends Model
     }
 
     /**
-     * Find the contract-anchored period containing the billing date; a final period may be shorter than its normal cycle.
+     * Find the start-date-anchored monthly period containing the billing date; an ended rental may have a shortened final period.
      *
      * @return array{start: CarbonImmutable, end: CarbonImmutable, partial: bool}
      */
@@ -46,9 +46,9 @@ class Rental extends Model
     {
         $date = CarbonImmutable::parse($billingDate)->startOfDay();
         $anchor = CarbonImmutable::instance($this->start_date);
-        $contractEnd = CarbonImmutable::instance($this->end_date);
-        if ($date->lt($anchor) || $date->gt($contractEnd)) {
-            throw ValidationException::withMessages(['billing_date' => 'Choose a date within this rental contract.']);
+        $rentalEnd = $this->end_date ? CarbonImmutable::instance($this->end_date) : null;
+        if ($date->lt($anchor) || ($rentalEnd && $date->gt($rentalEnd))) {
+            throw ValidationException::withMessages(['billing_date' => 'Choose a date within this rental.']);
         }
         if (in_array($this->billing_cycle, ['Weekly', 'Bi-weekly'], true)) {
             $days = $this->billing_cycle === 'Weekly' ? 7 : 14;
@@ -65,10 +65,11 @@ class Rental extends Model
             $start = $anchor->addMonthsNoOverflow($index * $months);
             $end = $anchor->addMonthsNoOverflow(($index + 1) * $months)->subDay();
         } else {
-            throw ValidationException::withMessages(['billing_date' => 'This rental has an unsupported billing cycle. Update the contract first.']);
+            throw ValidationException::withMessages(['billing_date' => 'This rental has an unsupported billing cycle. Update the rental first.']);
         }
+        $periodEnd = $rentalEnd ? $end->min($rentalEnd) : $end;
 
-        return ['start' => $start, 'end' => $end->min($contractEnd), 'partial' => $end->gt($contractEnd)];
+        return ['start' => $start, 'end' => $periodEnd, 'partial' => $rentalEnd !== null && $end->gt($rentalEnd)];
     }
 
     public function vendor(): BelongsTo
@@ -106,6 +107,6 @@ class Rental extends Model
     public function scopeExpiringSoon(Builder $query, int $days = 30): Builder
     {
         return $query->active()
-            ->whereBetween('end_date', [today(), today()->addDays($days)]);
+            ->whereNotNull('end_date')->whereBetween('end_date', [today(), today()->addDays($days)]);
     }
 }

@@ -1,10 +1,4 @@
 <x-layouts.admin title="Record payment" active="payments">
-    <div class="form-back">
-        <a href="{{ route('payments') }}">
-            ← Back to Payments
-        </a>
-    </div>
-
     <div class="page-heading vendor-form-heading">
         <div>
             <h1>

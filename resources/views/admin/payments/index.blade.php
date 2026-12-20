@@ -35,25 +35,6 @@
         </div>
     @endif
 
-    <form method="GET" action="{{ route('payments') }}" class="mb-5 flex flex-wrap items-end gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-        <x-collection-query :except="['q', 'vendor_id']" />
-        <label class="field grow">
-            Search bills &amp; receipts
-            <input type="search" name="q" maxlength="100" value="{{ request('q') }}" placeholder="Vendor, email, stall, contract, receipt">
-        </label>
-        <label class="field">
-            Vendor
-            <select name="vendor_id">
-                <option value="">All vendors</option>
-                @foreach ($vendors as $vendor)
-                    <option value="{{ $vendor->id }}" @selected(request('vendor_id') == $vendor->id)>{{ $vendor->name }}</option>
-                @endforeach
-            </select>
-        </label>
-        <button class="app-btn-primary" type="submit">Search</button>
-        <a href="{{ route('payments') }}">Reset all</a>
-    </form>
-
     <x-collection-chart :chart="$chart" />
 
     <section class="vendor-summary-grid">
@@ -66,6 +47,16 @@
             <strong>₱{{ number_format((float) $balanceTotal, 2) }}</strong>
         </article>
     </section>
+
+    <form method="GET" action="{{ route('payments') }}" class="my-5 flex flex-wrap items-end gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <x-collection-query :except="['q', 'vendor_id']" />
+        <label class="field grow">
+            Search bills &amp; receipts
+            <input type="search" name="q" maxlength="100" value="{{ request('q') }}" placeholder="Vendor, email, stall, contract, receipt">
+        </label>
+        <button class="app-btn-primary" type="submit">Search</button>
+        <a href="{{ route('payments') }}">Reset all</a>
+    </form>
 
     <section class="vendor-directory-card p-5">
         <div class="panel-title">

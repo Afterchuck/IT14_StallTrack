@@ -3,8 +3,7 @@
     @php($defaultPaymentMethod = old('payment_method', $paymentChannels->first()?->provider ?? 'Cash'))
 
     <div class="mx-auto max-w-[1120px] px-4 py-6 sm:px-5 sm:py-8 md:px-8 md:py-10">
-        <p class="m-0 text-xs text-slate-500"><a class="text-emerald-700" href="{{ route('vendor.payments') }}">Payments</a> &rsaquo; Submit payment</p>
-        <section class="mb-6 mt-3 flex flex-wrap items-end justify-between gap-4">
+        <section class="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
                 <p class="m-0 text-[10px] font-semibold uppercase tracking-[.12em] text-emerald-700">{{ $vendor?->stall_number ?: 'STALL NOT ASSIGNED' }} &middot; MUNICIPAL MARKET</p>
                 <h1 class="mb-0 mt-2 text-2xl font-bold text-slate-900">Submit Stall Rent Payment</h1>
