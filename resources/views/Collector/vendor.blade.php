@@ -38,7 +38,7 @@
     <header class="border-b border-slate-200 bg-white"><div class="mx-auto flex max-w-[1400px] items-center gap-4 px-5 py-4 lg:px-8"><a class="mr-auto text-lg font-bold tracking-tight text-[#10233f] no-underline" href="{{ route('collector.dashboard') }}">Stall<span class="text-emerald-600">Track</span></a><span class="text-xs text-slate-500">Collector workspace</span><form method="POST" action="{{ route('logout') }}">@csrf<button class="rounded-md bg-[#087e69] px-3 py-2 text-xs font-semibold text-white" type="submit">Log out</button></form></div></header>
 
     <main class="mx-auto max-w-[1400px] px-5 py-6 lg:px-8" data-pending-cash="{{ $cashSubmission ? 'true' : 'false' }}">
-        <div class="mb-5 flex flex-wrap items-center gap-3"><a class="text-sm font-semibold text-emerald-700 no-underline" href="{{ route('collector.dashboard') }}">← Back to roster</a><span class="text-slate-300">/</span><span class="text-sm text-slate-500">Vendor collection</span></div>
+        <x-page-back-link :href="route('collector.dashboard')" label="Back to roster" />
         @if (session('success'))
             <div class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">{{ session('success') }}</div>
         @endif

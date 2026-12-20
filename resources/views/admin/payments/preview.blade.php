@@ -1,14 +1,13 @@
 <x-layouts.admin title="Review rental bill" active="payments">
     <section class="page-heading"><h1>Review rental bill</h1><p>Nothing is created or sent until you confirm below.</p></section>
-    <a href="{{ route('rental-billing', ['billing_date' => $billingDate]) }}">← Back to rental billing</a>
     @if ($errors->any())<div class="form-alert mt-4" role="alert"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     <section class="form-panel mt-5">
         <h2 class="text-xl font-bold">{{ $rental->vendor->name }}</h2>
         <p>Stall {{ $rental->stall->stall_number }} · {{ $rental->stall->market_section }} · {{ $rental->stall->location }}</p>
-        <p class="text-sm text-slate-500">Contract {{ $rental->contract_number }} · {{ $rental->start_date->format('M d, Y') }} – {{ $rental->end_date->format('M d, Y') }}</p>
+        <p class="text-sm text-slate-500">Rental {{ $rental->contract_number }} · Started {{ $rental->start_date->format('M d, Y') }}{{ $rental->end_date ? ' · Ended '.$rental->end_date->format('M d, Y') : ' · Month-to-month' }}</p>
         <dl class="my-5 grid gap-4 sm:grid-cols-2">
             <div><dt class="text-sm text-slate-500">Billing period</dt><dd class="font-semibold">{{ $period['start']->format('M d, Y') }} – {{ $period['end']->format('M d, Y') }}</dd></div>
-            <div><dt class="text-sm text-slate-500">Contract rent / {{ $rental->billing_cycle }} cycle</dt><dd class="text-2xl font-bold text-emerald-800">₱{{ number_format((float) $rental->rent_amount, 2) }}</dd></div>
+            <div><dt class="text-sm text-slate-500">Rental rate per {{ strtolower($rental->billing_cycle) === 'monthly' ? 'month' : 'billing cycle' }}</dt><dd class="text-2xl font-bold text-emerald-800">₱{{ number_format((float) $rental->rent_amount, 2) }}</dd></div>
             <div><dt class="text-sm text-slate-500">Earlier unpaid bills (all vendor stalls)</dt><dd>₱{{ number_format((float) $arrears, 2) }} — kept separate; not added again.</dd></div>
         </dl>
         @if ($existingBill)

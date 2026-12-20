@@ -12,7 +12,6 @@
         </div>
 
         <div class="flex flex-wrap gap-2">
-            <a class="outline-button" href="{{ route('payments') }}">← Back to Collections</a>
             <button class="app-btn-primary" type="submit" form="payment-methods-form">Save Changes</button>
         </div>
     </section>

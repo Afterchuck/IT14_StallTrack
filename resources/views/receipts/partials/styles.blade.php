@@ -1,6 +1,7 @@
 <style>
     .receipt-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 auto 10px; max-width: 440px; }
-    .receipt-toolbar a.receipt-back { color: #065f46; font-size: 14px; font-weight: 600; text-decoration: none; }
+    .receipt-back-row { display: flex; justify-content: flex-start; margin: 0 auto 16px; max-width: 1216px; }
+    .receipt-back { color: #065f46; font: 600 14px/1.4 Arial, Helvetica, sans-serif; text-decoration: none; }
     .receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
     .receipt-button { display: inline-flex; align-items: center; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer; font: 600 12px/1.2 Arial, Helvetica, sans-serif; padding: 7px 12px; text-decoration: none; }
     .receipt-button.primary { background: #065f46; border-color: #065f46; color: #fff; }

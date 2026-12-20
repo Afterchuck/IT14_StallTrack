@@ -28,13 +28,12 @@ class RentalBillingController extends Controller
             'billing_date' => ['nullable', 'date_format:Y-m-d'],
             'vendor_id' => ['nullable', 'integer', 'exists:vendors,id'],
             'search' => ['nullable', 'string', 'max:100'],
-            'cycle' => ['nullable', 'in:Monthly,Quarterly,Weekly,Bi-weekly'],
         ]);
         $date = $request->input('billing_date') ?: today()->toDateString();
         $rentals = Rental::active()->with(['vendor', 'stall'])
             ->search($request->input('search'))
-            ->when($request->filled('cycle'), fn ($query) => $query->where('billing_cycle', $request->input('cycle')))
-            ->whereDate('start_date', '<=', $date)->whereDate('end_date', '>=', $date)
+            ->whereDate('start_date', '<=', $date)
+            ->where(fn ($query) => $query->whereNull('end_date')->orWhereDate('end_date', '>=', $date))
             ->when($request->filled('vendor_id'), fn ($query) => $query->where('vendor_id', $request->integer('vendor_id')))
             ->orderBy('vendor_id')->orderBy('stall_id')->paginate(15)->withQueryString();
         $existingBills = Bill::whereIn('vendor_id', $rentals->pluck('vendor_id'))->get();
@@ -44,7 +43,7 @@ class RentalBillingController extends Controller
                 $bill = $existingBills->first(fn (Bill $bill): bool => $this->billOverlapsPeriod($bill, $rental, $period['start']->toDateString(), $period['end']->toDateString()));
                 $nextBillingDate = null;
 
-                if ($bill && $period['end']->lt($rental->end_date)) {
+                if ($bill && ($rental->end_date === null || $period['end']->lt($rental->end_date))) {
                     $candidateDate = $period['end']->addDay();
                     $nextPeriod = $rental->billingPeriod($candidateDate->toDateString());
                     $nextBillExists = $existingBills->contains(fn (Bill $existingBill): bool => $this->billOverlapsPeriod(
@@ -194,7 +193,7 @@ class RentalBillingController extends Controller
     {
         return hash_hmac('sha256', json_encode([
             $rental->id, $rental->vendor_id, $rental->stall_id, $rental->contract_number,
-            $rental->start_date->toDateString(), $rental->end_date->toDateString(),
+            $rental->start_date->toDateString(), $rental->end_date?->toDateString(),
             $rental->rent_amount, $rental->billing_cycle, $rental->status,
         ], JSON_THROW_ON_ERROR), config('app.key'));
     }

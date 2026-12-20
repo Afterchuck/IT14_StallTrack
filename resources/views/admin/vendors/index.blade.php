@@ -138,9 +138,7 @@
                                         data-vendor-stall-number="{{ $vendor->stall_number }}"
                                         data-vendor-market-section="{{ $vendor->market_section }}"
                                         data-vendor-monthly-rent="{{ $vendor->monthly_rent }}"
-                                        data-vendor-billing-cycle="{{ $vendor->billing_cycle }}"
                                         data-vendor-contract-start-date="{{ $vendor->contract_start_date?->toDateString() }}"
-                                        data-vendor-contract-end-date="{{ $vendor->contract_end_date?->toDateString() }}"
                                         data-vendor-status="{{ $vendor->status }}"
                                         aria-label="Edit {{ $vendor->name }}"
                                         title="Edit vendor"
@@ -267,9 +265,7 @@
         data-old-stall-number="{{ old('stall_number') }}"
         data-old-market-section="{{ old('market_section') }}"
         data-old-monthly-rent="{{ old('monthly_rent') }}"
-        data-old-billing-cycle="{{ old('billing_cycle') }}"
         data-old-contract-start-date="{{ old('contract_start_date') }}"
-        data-old-contract-end-date="{{ old('contract_end_date') }}"
         data-old-status="{{ old('status') }}">
         <div class="app-modal-panel">
             <div class="app-modal-header">
@@ -346,25 +342,18 @@
                     <div class="app-modal-grid">
                         <label class="app-modal-field">
                             <span>Rental Rate (₱)</span>
-                            <input type="number" name="monthly_rent" id="edit_vendor_monthly_rent" min="0" step="0.01">
+                            <input type="number" name="monthly_rent" id="edit_vendor_monthly_rent" min="0" step="0.01" readonly>
                         </label>
                         <label class="app-modal-field">
-                            <span>Billing Cycle <span class="text-rose-500">*</span></span>
-                            <select name="billing_cycle" id="edit_vendor_billing_cycle" required>
-                                @foreach (['Monthly', 'Quarterly', 'Bi-weekly', 'Weekly'] as $cycle)
-                                    <option value="{{ $cycle }}">{{ $cycle }}</option>
-                                @endforeach
-                            </select>
+                            <span>Billing Cycle</span>
+                            <input type="text" value="Monthly" readonly aria-label="Billing cycle, Monthly">
+                            <input type="hidden" name="billing_cycle" id="edit_vendor_billing_cycle" value="Monthly">
                         </label>
                     </div>
                     <div class="app-modal-grid">
                         <label class="app-modal-field">
-                            <span>Contract Start <span class="text-rose-500">*</span></span>
+                            <span>Rental Start <span class="text-rose-500">*</span></span>
                             <input type="date" name="contract_start_date" id="edit_vendor_contract_start_date" required>
-                        </label>
-                        <label class="app-modal-field">
-                            <span>Contract End <span class="text-rose-500">*</span></span>
-                            <input type="date" name="contract_end_date" id="edit_vendor_contract_end_date" required>
                         </label>
                     </div>
                 </div>
@@ -483,9 +472,7 @@
                 ['stall_number', 'vendorStallNumber', 'oldStallNumber'],
                 ['market_section', 'vendorMarketSection', 'oldMarketSection'],
                 ['monthly_rent', 'vendorMonthlyRent', 'oldMonthlyRent'],
-                ['billing_cycle', 'vendorBillingCycle', 'oldBillingCycle'],
                 ['contract_start_date', 'vendorContractStartDate', 'oldContractStartDate'],
-                ['contract_end_date', 'vendorContractEndDate', 'oldContractEndDate'],
                 ['status', 'vendorStatus', 'oldStatus'],
             ];
 
@@ -496,6 +483,7 @@
                     ? modal.dataset[oldData]
                     : button.dataset[vendorData] || '';
             });
+            document.getElementById('edit_vendor_billing_cycle').value = 'Monthly';
 
             const stallSelect = document.getElementById('edit_vendor_stall_number');
             Array.from(stallSelect.options).forEach(option => {

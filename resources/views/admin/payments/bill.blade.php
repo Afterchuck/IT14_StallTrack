@@ -1,5 +1,4 @@
 <x-layouts.admin title="Bill payment" active="payments">
-    <a class="font-semibold text-emerald-700" href="{{ route('payments', ['vendor_id' => $bill->vendor_id]) }}">Back to collections</a>
     <section class="page-heading"><h1>{{ $bill->vendor_name }} — Bill #{{ $bill->id }}</h1><p>Stall {{ $bill->stall_number ?: 'unassigned' }} · {{ $bill->period_start->format('M d, Y') }} – {{ $bill->period_end->format('M d, Y') }}</p></section>
     @if (session('success'))<div class="success-alert" role="status">{{ session('success') }}</div>@endif
     @if ($errors->any())<div class="form-alert" role="alert"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif

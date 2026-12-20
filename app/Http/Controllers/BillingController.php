@@ -129,13 +129,16 @@ class BillingController extends Controller
                 }
             }))
             ->when($request->filled('stall_type'), fn ($vendors) => $vendors->whereHas('rentals', fn ($rentals) => $rentals->where('status', 'Active')
-                ->whereDate('end_date', '>=', today())->whereHas('stall', fn ($stalls) => $stalls->where('stall_type', $request->input('stall_type')))))
-            ->when($request->input('contract_status') === 'Active', fn ($vendors) => $vendors->whereHas('rentals', fn ($rentals) => $rentals->where('status', 'Active')->whereDate('end_date', '>', today()->addDays(30))))
+                ->where(fn ($rentals) => $rentals->whereNull('end_date')->orWhereDate('end_date', '>=', today()))
+                ->whereHas('stall', fn ($stalls) => $stalls->where('stall_type', $request->input('stall_type')))))
+            ->when($request->input('contract_status') === 'Active', fn ($vendors) => $vendors->whereHas('rentals', fn ($rentals) => $rentals->where('status', 'Active')
+                ->where(fn ($rentals) => $rentals->whereNull('end_date')->orWhereDate('end_date', '>', today()->addDays(30)))))
             ->when($request->input('contract_status') === 'Expiring Soon', fn ($vendors) => $vendors->whereHas('rentals', fn ($rentals) => $rentals->where('status', 'Active')->whereBetween('end_date', [today(), today()->addDays(30)])))
             ->when($request->input('contract_status') === 'Pending Review', fn ($vendors) => $vendors->where(fn ($vendors) => $vendors->where('approval_status', 'Pending')
                 ->orWhereHas('rentals', fn ($rentals) => $rentals->where('status', 'Pending'))))
             ->when($request->input('contract_status') === 'Inactive', fn ($vendors) => $vendors
-                ->whereDoesntHave('rentals', fn ($rentals) => $rentals->where('status', 'Active')->whereDate('end_date', '>=', today()))
+                ->whereDoesntHave('rentals', fn ($rentals) => $rentals->where('status', 'Active')
+                    ->where(fn ($rentals) => $rentals->whereNull('end_date')->orWhereDate('end_date', '>=', today())))
                 ->whereDoesntHave('rentals', fn ($rentals) => $rentals->where('status', 'Pending'))
                 ->where(fn ($vendors) => $vendors->where('approval_status', '!=', 'Pending')->orWhereNull('approval_status')));
 
@@ -406,7 +409,7 @@ class BillingController extends Controller
             $rental = ! empty($data['rental_id']) ? Rental::with('stall')->lockForUpdate()->findOrFail($data['rental_id']) : null;
             if ($rental && ($rental->vendor_id !== $vendor->id
                 || $data['period_start'] < $rental->start_date->toDateString()
-                || $data['period_end'] > $rental->end_date->toDateString())) {
+                || ($rental->end_date && $data['period_end'] > $rental->end_date->toDateString()))) {
                 throw ValidationException::withMessages(['rental_id' => 'Choose this vendor’s rental and a period within its contract dates.']);
             }
             $overlappingBills = $rental

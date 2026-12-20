@@ -1,10 +1,4 @@
 <x-layouts.admin title="Add new vendor" active="vendors">
-    <div class="form-back">
-        <a href="{{ route('dashboard') }}">
-            ← Back to Vendors
-        </a>
-    </div>
-
     <div class="page-heading vendor-form-heading">
         <div>
             <h1>
@@ -156,19 +150,10 @@
                 </h2>
 
                 <div class="form-field">
-                    <label>
+                    <label for="billing_cycle">
                         Billing cycle
                     </label>
-                    <div class="radio-row">
-                        <label>
-                            <input type="radio" name="billing_cycle" value="Monthly" checked> 
-                            Monthly
-                        </label>
-                        <label>
-                            <input type="radio" name="billing_cycle" value="Quarterly"> 
-                            Quarterly
-                        </label>
-                    </div>
+                    <input id="billing_cycle" name="billing_cycle" value="Monthly" readonly>
                 </div>
 
                 <div class="form-field">
@@ -178,19 +163,12 @@
                     <input id="contract_start_date" name="contract_start_date" type="date" value="{{ old('contract_start_date') }}" required>
                 </div>
 
-                <div class="form-field">
-                    <label for="contract_end_date">
-                        Contract end date
-                    </label>
-                    <input id="contract_end_date" name="contract_end_date" type="date" value="{{ old('contract_end_date') }}" required>
-                </div>
-
                 <input type="hidden" name="status" value="Active">
             </section>
         </div>
 
         <div class="vendor-form-actions">
-            <a href="{{ route('dashboard') }}">
+            <a href="{{ route('vendors.index') }}">
                 Cancel
             </a>
             <button class="black-button" type="submit">

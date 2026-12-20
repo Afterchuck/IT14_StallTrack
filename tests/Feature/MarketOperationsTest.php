@@ -37,17 +37,21 @@ class MarketOperationsTest extends TestCase
             'vendor_id' => $vendor->id, 'stall_id' => $stall->id,
             'contract_number' => 'MANUAL-CONTRACT-SHOULD-BE-IGNORED',
             'start_date' => '2026-10-04',
-            'end_date' => '2027-10-04', 'rent_amount' => 3500,
+            'rent_amount' => 3500,
             'billing_cycle' => 'Monthly', 'status' => 'Active',
         ])->assertSessionHasNoErrors()->assertRedirect(route('rentals'));
 
         $rental = Rental::where('vendor_id', $vendor->id)->firstOrFail();
+        $this->assertNull($rental->end_date);
+        $this->assertSame('Monthly', $rental->billing_cycle);
         $this->assertMatchesRegularExpression('/^CTR-[A-Z0-9]{8}$/', $rental->contract_number);
         $this->assertDatabaseHas('rentals', ['contract_number' => $rental->contract_number, 'vendor_id' => $vendor->id]);
         $this->assertDatabaseHas('stalls', ['id' => $stall->id, 'status' => 'Occupied']);
         $this->assertDatabaseHas('vendors', ['id' => $vendor->id, 'stall_number' => 'F-01', 'status' => 'Active']);
         $this->actingAs($admin)->get(route('rentals'))
             ->assertSee('value="Auto-generated on save" readonly', false)
+            ->assertSee('id="rental_billing_cycle" value="Monthly"', false)
+            ->assertDontSee('id="rental_end_date"', false)
             ->assertDontSee('name="contract_number"', false)
             ->assertViewHas('availableStalls', fn ($stalls): bool => $stalls->isEmpty())
             ->assertViewHas('vendors', fn ($vendors): bool => $vendors->isEmpty());
@@ -64,7 +68,6 @@ class MarketOperationsTest extends TestCase
             'vendor_id' => $vendor->id,
             'stall_id' => $stall->id,
             'start_date' => '2026-12-01',
-            'end_date' => '2027-12-01',
             'rent_amount' => '3500.00',
             'billing_cycle' => 'Monthly',
             'status' => 'Active',
@@ -95,7 +98,6 @@ class MarketOperationsTest extends TestCase
             'vendor_id' => $vendor->id,
             'stall_id' => $stall->id,
             'start_date' => '2026-12-01',
-            'end_date' => '2027-12-01',
             'rent_amount' => '3500.00',
             'billing_cycle' => 'Monthly',
             'status' => 'Pending',
@@ -246,9 +248,8 @@ class MarketOperationsTest extends TestCase
         $this->actingAs($admin)->from(route('rentals'))->post(route('rentals.store'), [
             'vendor_id' => $vendor->id, 'stall_id' => $stall->id,
             'start_date' => '2026-10-04',
-            'end_date' => '2026-09-04', 'rent_amount' => 3500,
             'billing_cycle' => 'Quarterly', 'status' => 'Pending',
-        ])->assertSessionHasErrors('end_date');
+        ])->assertSessionHasErrors('billing_cycle');
 
         $this->withCookie(config('session.cookie'), session()->getId())
             ->get(route('rentals'))
@@ -284,7 +285,6 @@ class MarketOperationsTest extends TestCase
             'stall_id' => $stall->id,
             'contract_number' => 'CTR-002',
             'start_date' => today()->toDateString(),
-            'end_date' => today()->addYear()->toDateString(),
             'rent_amount' => 3000,
             'billing_cycle' => 'Monthly',
             'status' => 'Active',
@@ -323,7 +323,6 @@ class MarketOperationsTest extends TestCase
             'stall_id' => $stall->id,
             'contract_number' => 'CTR-003',
             'start_date' => today()->toDateString(),
-            'end_date' => today()->addYear()->toDateString(),
             'rent_amount' => 3000,
             'billing_cycle' => 'Monthly',
             'status' => 'Terminated',
@@ -331,8 +330,54 @@ class MarketOperationsTest extends TestCase
 
         $response->assertRedirect(route('rentals'));
         $this->assertDatabaseHas('rentals', ['id' => $rental->id, 'status' => 'Terminated']);
+        $this->assertSame(today()->toDateString(), $rental->fresh()->end_date->toDateString());
         $this->assertDatabaseHas('stalls', ['id' => $stall->id, 'status' => 'Available']);
         $this->assertDatabaseHas('vendors', ['id' => $vendor->id, 'status' => 'Inactive', 'stall_number' => null]);
+    }
+
+    public function test_active_monthly_rental_can_be_ended_and_keeps_its_history(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $vendor = Vendor::create(['name' => 'Month-to-month Vendor', 'stall_number' => 'B-02', 'status' => 'Active']);
+        $stall = Stall::create(['stall_number' => 'B-02', 'market_section' => 'Dry Goods', 'status' => 'Occupied']);
+        $rental = Rental::create([
+            'vendor_id' => $vendor->id,
+            'stall_id' => $stall->id,
+            'contract_number' => 'CTR-B02',
+            'start_date' => today()->subMonth(),
+            'rent_amount' => 3000,
+            'billing_cycle' => 'Monthly',
+            'status' => 'Active',
+        ]);
+        $bill = Bill::factory()->for($vendor)->create([
+            'rental_id' => $rental->id,
+            'period_start' => today()->startOfMonth(),
+            'period_end' => today()->endOfMonth(),
+        ]);
+
+        $this->actingAs($admin)->get(route('rentals'))
+            ->assertSee('End Rental')
+            ->assertSee('Month-to-month');
+
+        $this->actingAs($admin)->get(route('rental-billing', ['billing_date' => today()->toDateString()]))
+            ->assertOk()
+            ->assertViewHas('rentals', fn ($rentals): bool => $rentals->contains('id', $rental->id));
+
+        $this->post(route('rentals.end', $rental))
+            ->assertRedirect(route('rentals'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('rentals', [
+            'id' => $rental->id,
+            'status' => 'Terminated',
+            'end_date' => today()->toDateString(),
+        ]);
+        $this->assertModelExists($bill);
+        $this->assertDatabaseHas('stalls', ['id' => $stall->id, 'status' => 'Available']);
+        $this->assertDatabaseHas('vendors', ['id' => $vendor->id, 'status' => 'Inactive', 'stall_number' => null]);
+
+        $this->get(route('rental-billing', ['billing_date' => today()->toDateString()]))
+            ->assertViewHas('rentals', fn ($rentals): bool => ! $rentals->contains('id', $rental->id));
     }
 
     public function test_admin_can_set_a_rental_inactive_from_the_edit_modal(): void
@@ -355,7 +400,6 @@ class MarketOperationsTest extends TestCase
             'vendor_id' => $vendor->id,
             'stall_id' => $stall->id,
             'start_date' => today()->toDateString(),
-            'end_date' => today()->addYear()->toDateString(),
             'rent_amount' => 1000,
             'billing_cycle' => 'Monthly',
             'status' => 'Inactive',
@@ -564,7 +608,7 @@ class MarketOperationsTest extends TestCase
             'start_date' => today()->toDateString(),
             'end_date' => today()->addYear()->toDateString(),
             'rent_amount' => 3500,
-            'billing_cycle' => 'Bi-weekly',
+            'billing_cycle' => 'Monthly',
             'status' => 'Active',
         ])->assertSessionHasNoErrors()->assertRedirect(route('rentals'));
 
@@ -572,7 +616,7 @@ class MarketOperationsTest extends TestCase
         $this->assertDatabaseHas('stalls', ['stall_number' => 'C-01', 'status' => 'Occupied']);
         $this->assertDatabaseHas('vendors', [
             'id' => $vendor->id, 'stall_number' => 'C-01', 'monthly_rent' => 3500,
-            'billing_cycle' => 'Bi-weekly', 'status' => 'Active',
+            'billing_cycle' => 'Monthly', 'status' => 'Active',
         ]);
     }
 }

@@ -38,7 +38,6 @@
                 <h2>{{ $isCash ? 'Cash payment requests' : 'E-Wallet submissions' }}</h2>
                 <p>{{ $isCash ? 'Confirm only after the cash is in hand. Confirming applies the amount to the selected bill once and issues the official receipt.' : 'Approving applies the amount to the bill the vendor selected, once.' }}</p>
             </div>
-            <a href="{{ route('payments') }}">Back to collections</a>
         </div>
 
         <nav class="mb-3 flex flex-wrap gap-2" aria-label="Payment method">

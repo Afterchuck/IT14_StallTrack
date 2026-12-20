@@ -43,7 +43,6 @@
             </select>
         </label>
         <button type="submit" class="app-btn-primary">Filter</button>
-        <label class="app-modal-field">Billing cycle<select name="cycle"><option value="">All cycles</option>@foreach (['Monthly', 'Quarterly', 'Weekly', 'Bi-weekly'] as $cycle)<option @selected(request('cycle') === $cycle)>{{ $cycle }}</option>@endforeach</select></label>
         <a href="{{ route('rentals') }}" class="app-btn-cancel">Clear</a>
     </form>
 
@@ -57,7 +56,7 @@
     <section class="vendor-directory-card mt-5">
         <div class="vendor-directory-scroll">
             <table class="vendor-directory-table">
-                <thead><tr><th>Contract</th><th>Vendor</th><th>Stall</th><th>Term</th><th>Rent</th><th>Status</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Rental</th><th>Vendor</th><th>Stall</th><th>Rental dates</th><th>Monthly rent</th><th>Status</th><th>Actions</th></tr></thead>
                 <tbody>
                     @forelse ($rentals as $rental)
                         @php
@@ -67,8 +66,8 @@
                             <td><strong>{{ $rental->contract_number }}</strong></td>
                             <td>{{ $rental->vendor->name }}</td>
                             <td>{{ $rental->stall->stall_number }}</td>
-                            <td>{{ $rental->start_date->format('M d, Y') }} – {{ $rental->end_date->format('M d, Y') }}</td>
-                            <td>₱{{ number_format((float) $rental->rent_amount, 2) }} / {{ $rental->billing_cycle }}</td>
+                            <td>{{ $rental->start_date->format('M d, Y') }} – {{ $rental->end_date?->format('M d, Y') ?? 'Month-to-month' }}</td>
+                            <td>₱{{ number_format((float) $rental->rent_amount, 2) }} / month</td>
                             <td class="whitespace-nowrap">
                                 @if ($isExpiringSoon)
                                     <span class="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
@@ -98,6 +97,14 @@
                                         onclick='openEditRentalModal(@json($rental))'>
                                         <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
                                     </button>
+                                    @if ($rental->status === 'Active')
+                                        <button type="button" class="app-btn-cancel text-xs"
+                                            data-end-rental-url="{{ route('rentals.end', $rental) }}"
+                                            data-vendor-name="{{ $rental->vendor->name }}"
+                                            data-stall-number="{{ $rental->stall->stall_number }}"
+                                            aria-label="End rental for {{ $rental->vendor->name }}"
+                                            title="End rental and release stall">End Rental</button>
+                                    @endif
                                     @if ($rental->bills_count === 0)
                                         <button type="button"
                                             class="inline-flex size-8 items-center justify-center rounded border border-rose-200 bg-white text-rose-700 transition hover:bg-rose-50"
@@ -134,8 +141,8 @@
                         <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                     </div>
                     <div>
-                        <h2 class="text-base font-bold text-slate-900 m-0">Add Rental</h2>
-                        <p class="text-xs text-slate-500 m-0 mt-0.5">Assign an available stall to a vendor under a formal tenancy agreement</p>
+                        <h2 class="text-base font-bold text-slate-900 m-0">Add Monthly Rental</h2>
+                        <p class="text-xs text-slate-500 m-0 mt-0.5">Assign a stall with monthly billing until the vendor leaves.</p>
                     </div>
                 </div>
                 <button type="button" class="app-modal-close" onclick="closeModal('addRentalModal')">&times;</button>
@@ -204,7 +211,7 @@
                     </div>
 
                     <div class="space-y-3">
-                        <span class="app-modal-section-title">2. Financial Terms & Contract Dates</span>
+                        <span class="app-modal-section-title">2. Monthly Payment Details</span>
                         <div class="app-modal-grid">
                             <label class="app-modal-field">
                                 <span>Contract Number</span>
@@ -212,22 +219,19 @@
                                 <small id="rental_contract_number_help" class="text-slate-500">A short unique reference will be assigned automatically.</small>
                             </label>
                             <label class="app-modal-field">
-                                <span>Rental Rate (₱ / cycle) <span class="text-rose-500">*</span></span>
+                                <span>Rental Rate (₱ / month) <span class="text-rose-500">*</span></span>
                                 <div class="relative">
                                     <span class="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400 font-semibold text-sm">₱</span>
-                                    <input type="number" step="0.01" min="0" name="rent_amount" id="rental_rent_amount" class="pl-8" value="{{ old('rent_amount') }}" placeholder="3500.00" required>
+                                    <input type="number" step="0.01" min="0" name="rent_amount" id="rental_rent_amount" class="pl-8" value="{{ old('rent_amount') }}" placeholder="3500.00" readonly required>
                                 </div>
                             </label>
                         </div>
 
                         <div class="app-modal-grid">
                             <label class="app-modal-field">
-                                <span>Billing Cycle <span class="text-rose-500">*</span></span>
-                                <select name="billing_cycle" id="rental_billing_cycle" required>
-                                    @foreach (['Monthly', 'Quarterly', 'Bi-weekly', 'Weekly'] as $cycle)
-                                        <option value="{{ $cycle }}" @selected(old('billing_cycle', 'Monthly') === $cycle)>{{ $cycle }}</option>
-                                    @endforeach
-                                </select>
+                                <span>Billing Cycle</span>
+                                <input type="text" value="Monthly" readonly aria-label="Billing cycle, Monthly">
+                                <input type="hidden" name="billing_cycle" id="rental_billing_cycle" value="Monthly">
                             </label>
                             <label class="app-modal-field">
                                 <span>Contract Status <span class="text-rose-500">*</span></span>
@@ -246,7 +250,6 @@
                         </label>
 
                         <input type="hidden" name="start_date" id="rental_start_date" value="{{ old('start_date', today()->toDateString()) }}">
-                        <input type="hidden" name="end_date" id="rental_end_date" value="{{ old('end_date', today()->addYear()->toDateString()) }}">
 
                         <div class="app-modal-banner">
                             <span class="text-slate-700 font-medium">Deposit estimate (2 billing cycles; not recorded):</span>
@@ -299,10 +302,10 @@
                         </div>
                     </div>
                     <div class="app-confirm-row">
-                        <div class="app-confirm-label">Lease Tenure</div>
+                        <div class="app-confirm-label">Monthly Rental</div>
                         <div class="app-confirm-value">
                             <span id="cr_tenure_dates" class="font-bold text-slate-900 block text-sm"></span>
-                            <span id="cr_duration_text" class="text-slate-500 text-xs block">12 Months Fixed Duration</span>
+                            <span id="cr_duration_text" class="text-slate-500 text-xs block">Continues month to month until ended.</span>
                         </div>
                     </div>
                     <div class="app-confirm-row">
@@ -347,9 +350,7 @@
         data-old-vendor-id="{{ old('vendor_id') }}"
         data-old-stall-id="{{ old('stall_id') }}"
         data-old-start-date="{{ old('start_date') }}"
-        data-old-end-date="{{ old('end_date') }}"
         data-old-rent-amount="{{ old('rent_amount') }}"
-        data-old-billing-cycle="{{ old('billing_cycle') }}"
         data-old-status="{{ old('status') }}">
         <div class="app-modal-panel">
             <div class="app-modal-header">
@@ -390,23 +391,20 @@
                             <span>Stall <span class="text-rose-500">*</span></span>
                             <select name="stall_id" id="edit_rental_stall_id" required>
                                 @foreach ($stalls as $stall)
-                                    <option value="{{ $stall->id }}">{{ $stall->stall_number }} — {{ $stall->market_section }}</option>
+                                    <option value="{{ $stall->id }}" data-rate="{{ $stall->monthly_rate }}">{{ $stall->stall_number }} — {{ $stall->market_section }}</option>
                                 @endforeach
                             </select>
                         </label>
                         <label class="app-modal-field">
-                            <span>Rental Rate (₱ / cycle) <span class="text-rose-500">*</span></span>
-                            <input type="number" name="rent_amount" id="edit_rental_rent_amount" min="0" step="0.01" required>
+                            <span>Rental Rate (₱ / month) <span class="text-rose-500">*</span></span>
+                            <input type="number" name="rent_amount" id="edit_rental_rent_amount" min="0" step="0.01" readonly required>
                         </label>
                     </div>
                     <div class="app-modal-grid">
                         <label class="app-modal-field">
-                            <span>Billing Cycle <span class="text-rose-500">*</span></span>
-                            <select name="billing_cycle" id="edit_rental_billing_cycle" required>
-                                @foreach (['Monthly', 'Quarterly', 'Bi-weekly', 'Weekly'] as $cycle)
-                                    <option value="{{ $cycle }}">{{ $cycle }}</option>
-                                @endforeach
-                            </select>
+                            <span>Billing Cycle</span>
+                            <input type="text" value="Monthly" readonly aria-label="Billing cycle, Monthly">
+                            <input type="hidden" name="billing_cycle" id="edit_rental_billing_cycle" value="Monthly">
                         </label>
                         <label class="app-modal-field">
                             <span>Contract Status <span class="text-rose-500">*</span></span>
@@ -418,11 +416,32 @@
                         </label>
                     </div>
                     <input type="hidden" name="start_date" id="edit_rental_start_date">
-                    <input type="hidden" name="end_date" id="edit_rental_end_date">
                 </div>
                 <div class="app-modal-footer">
                     <button type="button" class="app-btn-cancel" onclick="closeModal('editRentalModal')">Cancel</button>
                     <button type="submit" class="app-btn-primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="endRentalModal" class="app-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="endRentalTitle">
+        <div class="app-modal-panel max-w-md">
+            <div class="app-modal-header">
+                <div>
+                    <h2 id="endRentalTitle" class="m-0 text-base font-bold text-slate-900">End monthly rental?</h2>
+                    <p class="m-0 mt-0.5 text-xs text-slate-500">Record the vendor's departure and release the stall.</p>
+                </div>
+                <button type="button" class="app-modal-close" onclick="closeModal('endRentalModal')" aria-label="Close end rental confirmation">&times;</button>
+            </div>
+            <div class="app-modal-body">
+                <p class="m-0 text-sm text-slate-600">End <strong id="endRentalVendorName"></strong>'s rental of stall <strong id="endRentalStallNumber"></strong> effective today? Future monthly bills will stop.</p>
+            </div>
+            <form id="endRentalForm" method="POST">
+                @csrf
+                <div class="app-modal-footer">
+                    <button type="button" class="app-btn-cancel" onclick="closeModal('endRentalModal')">Cancel</button>
+                    <button type="submit" class="app-btn-primary">End Rental</button>
                 </div>
             </form>
         </div>
@@ -479,13 +498,20 @@
             document.getElementById('edit_rental_contract_number').value = rental.contract_number;
             document.getElementById('edit_rental_vendor_id').value = isRetry ? modal.dataset.oldVendorId : rental.vendor_id;
             document.getElementById('edit_rental_stall_id').value = isRetry ? modal.dataset.oldStallId : rental.stall_id;
-            document.getElementById('edit_rental_rent_amount').value = isRetry ? modal.dataset.oldRentAmount : rental.rent_amount;
-            document.getElementById('edit_rental_billing_cycle').value = isRetry ? modal.dataset.oldBillingCycle : rental.billing_cycle;
+            updateEditRentalRate();
+            document.getElementById('edit_rental_billing_cycle').value = 'Monthly';
             document.getElementById('edit_rental_status').value = isRetry ? modal.dataset.oldStatus : rental.status;
             document.getElementById('edit_rental_start_date').value = (isRetry ? modal.dataset.oldStartDate : rental.start_date).slice(0, 10);
-            document.getElementById('edit_rental_end_date').value = (isRetry ? modal.dataset.oldEndDate : rental.end_date).slice(0, 10);
 
             openModal('editRentalModal');
+        }
+
+        function updateEditRentalRate() {
+            const stallSelect = document.getElementById('edit_rental_stall_id');
+            const rentInput = document.getElementById('edit_rental_rent_amount');
+            const selectedStall = stallSelect.options[stallSelect.selectedIndex];
+
+            rentInput.value = selectedStall?.dataset.rate ? parseFloat(selectedStall.dataset.rate).toFixed(2) : '';
         }
 
         document.addEventListener('DOMContentLoaded', function () {
@@ -502,27 +528,18 @@
             if (stallSelect) {
                 stallSelect.addEventListener('change', function () {
                     const opt = this.options[this.selectedIndex];
-                    if (opt && opt.dataset) {
-                        if (opt.dataset.rate && rentInput) {
-                            rentInput.value = parseFloat(opt.dataset.rate).toFixed(2);
-                            updateDeposit();
-                        }
-                    }
+                    rentInput.value = opt?.dataset.rate ? parseFloat(opt.dataset.rate).toFixed(2) : '';
+                    updateDeposit();
                 });
             }
+
+            document.getElementById('edit_rental_stall_id')?.addEventListener('change', updateEditRentalRate);
 
             if (rentInput) {
                 rentInput.addEventListener('input', updateDeposit);
             }
+            stallSelect?.dispatchEvent(new Event('change'));
             updateDeposit();
-            const startInput = document.getElementById('rental_start_date');
-            const endInput = document.getElementById('rental_end_date');
-            function updateDateLimit() {
-                endInput.min = startInput.value;
-            }
-            startInput.addEventListener('change', updateDateLimit);
-            updateDateLimit();
-
             const editModal = document.getElementById('editRentalModal');
             if (editModal.dataset.oldRentalId) {
                 const editButton = Array.from(document.querySelectorAll('[data-rental-id]'))
@@ -537,6 +554,15 @@
                     document.getElementById('deleteRentalForm').action = button.dataset.deleteUrl;
                     document.getElementById('deleteRentalContractNumber').textContent = button.dataset.contractNumber;
                     openModal('deleteRentalModal');
+                });
+            });
+
+            document.querySelectorAll('[data-end-rental-url]').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    document.getElementById('endRentalForm').action = button.dataset.endRentalUrl;
+                    document.getElementById('endRentalVendorName').textContent = button.dataset.vendorName;
+                    document.getElementById('endRentalStallNumber').textContent = button.dataset.stallNumber;
+                    openModal('endRentalModal');
                 });
             });
         });
@@ -562,7 +588,6 @@
             const contractNumber = 'Assigned automatically after saving';
             const cycle = document.getElementById('rental_billing_cycle').value;
             const startDate = document.getElementById('rental_start_date').value;
-            const endDate = document.getElementById('rental_end_date').value;
             const dueDate = document.getElementById('rental_initial_bill_due_date').value;
 
             document.getElementById('cr_vendor_name').textContent = vendorName;
@@ -573,15 +598,13 @@
             const formattedDeposit = '₱' + deposit.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             document.getElementById('cr_rate_text').textContent = `${formattedRate} / ${cycle}`;
             document.getElementById('cr_deposit_text').textContent = 'Deposit estimate: ' + formattedDeposit + ' (2 billing cycles; not recorded)';
-            document.getElementById('cr_duration_text').textContent = '';
             const status = document.getElementById('rental_status').value;
             document.getElementById('rental_status_notice').textContent = status === 'Active'
                 ? 'Confirming creates an active rental and marks this stall as occupied.'
                 : 'Confirming creates a ' + status.toLowerCase() + ' contract. The stall remains available.';
 
             const startFormatted = new Date(startDate).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
-            const endFormatted = new Date(endDate).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
-            document.getElementById('cr_tenure_dates').textContent = `${startFormatted} — ${endFormatted}`;
+            document.getElementById('cr_tenure_dates').textContent = `Monthly from ${startFormatted}; ends when the vendor leaves`;
             document.getElementById('cr_contract_number').textContent = contractNumber;
             document.getElementById('cr_cycle_text').textContent = `Billing Schedule: ${cycle}`;
 

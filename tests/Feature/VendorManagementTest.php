@@ -39,7 +39,7 @@ class VendorManagementTest extends TestCase
     {
         $admin = User::factory()->create(['role' => 'admin']);
         Stall::create(['stall_number' => 'A-01', 'market_section' => 'Fresh Produce', 'status' => 'Available']);
-        Stall::create(['stall_number' => 'B-05', 'market_section' => 'Dry Goods', 'status' => 'Available']);
+        Stall::create(['stall_number' => 'B-05', 'market_section' => 'Dry Goods', 'status' => 'Available', 'monthly_rate' => 1500]);
         $vendor = Vendor::create([
             'name' => 'Vendor One',
             'email' => 'vendor@example.com',

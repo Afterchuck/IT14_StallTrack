@@ -1,6 +1,5 @@
 <x-layouts.vendor title="Rental bill" active="payments">
     <section class="mx-auto flex max-w-6xl flex-col gap-5 p-4 sm:p-5 md:p-8">
-        <a href="{{ route('vendor.payments') }}" class="text-sm text-emerald-700">← All bills &amp; payments</a>
         <div><h1 class="text-2xl font-bold">Bill #{{ $bill->id }} · Stall {{ $bill->stall_number ?: 'Unassigned' }}</h1><p>{{ $bill->vendor_name }} @if ($bill->contract_number)· Contract {{ $bill->contract_number }}@endif</p></div>
         <div class="rounded-xl border border-slate-200 bg-white p-5"><x-bill-table :bills="collect([$bill])" /></div>
         @if (\App\Models\Bill::cents($bill->balance) > 0)
