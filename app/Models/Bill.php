@@ -114,6 +114,7 @@ class Bill extends Model
 
     /**
      * Bills that already cover part of a period for the same vendor and stall or rental.
+     * Legacy bills with no contract cover every stall; bills kept from a deleted rental cover only their own stall.
      *
      * @param  Builder<Bill>  $query
      * @return Builder<Bill>
@@ -121,7 +122,7 @@ class Bill extends Model
     public function scopeOverlappingPeriod(Builder $query, int $vendorId, ?int $rentalId, ?string $stallNumber, string $start, string $end): Builder
     {
         return $query->where('vendor_id', $vendorId)
-            ->where(fn (Builder $bills) => $bills->whereNull('rental_id')
+            ->where(fn (Builder $bills) => $bills->where(fn (Builder $legacy) => $legacy->whereNull('rental_id')->whereNull('contract_number'))
                 ->when($rentalId, fn (Builder $sameRental) => $sameRental->orWhere('rental_id', $rentalId))
                 ->when($stallNumber, fn (Builder $sameStall) => $sameStall->orWhere('stall_number', $stallNumber)))
             ->whereDate('period_start', '<=', $end)

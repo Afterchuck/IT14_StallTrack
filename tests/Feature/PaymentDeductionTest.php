@@ -17,6 +17,37 @@ class PaymentDeductionTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_rejecting_a_stale_cash_request_lets_the_collector_collect_the_next_bill(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $collector = User::factory()->create(['role' => 'collector']);
+        [, $vendor, $bill] = $this->vendorWithDecemberBill('1000.00');
+        $nextBill = Bill::factory()->for($vendor)->create([
+            'amount' => '1000.00', 'period_start' => '2027-01-01', 'period_end' => '2027-01-31', 'due_date' => '2027-01-10',
+        ]);
+        $staleRequest = Payment::factory()->for($vendor)->create([
+            'amount' => '1000.00', 'status' => 'Recorded', 'submission_bill_id' => $bill->id,
+        ]);
+        $this->actingAs($admin)->post(route('bills.payments.store', $bill), [
+            'amount' => '1000.00', 'paid_at' => today()->toDateString(), 'payment_method' => 'Cash', 'confirmed' => 1,
+        ])->assertSessionHasNoErrors();
+
+        $this->get(route('payments.verifications', ['method' => 'cash']))
+            ->assertOk()
+            ->assertSee('Reject cash request')
+            ->assertDontSee('Confirm cash received');
+        $this->actingAs($collector)->post(route('collector.collection.confirm', $vendor), ['payment_method' => 'Cash'])
+            ->assertSessionHasErrors('payment_method');
+
+        $this->actingAs($admin)->patch(route('payments.verifications.reject', $staleRequest), ['rejection_reason' => 'The bill was already paid.'])
+            ->assertSessionHasNoErrors();
+        $this->actingAs($collector)->post(route('collector.collection.confirm', $vendor), ['payment_method' => 'Cash'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertBalance($bill, '0.00', 'Fully paid');
+        $this->assertBalance($nextBill, '0.00', 'Fully paid');
+    }
+
     public function test_partial_payments_accumulate_until_the_bill_is_fully_paid_and_stay_paid(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
@@ -109,6 +140,36 @@ class PaymentDeductionTest extends TestCase
 
         $this->assertSame(1, Bill::where('vendor_id', $vendor->id)->count());
         $this->assertBalance($bill, '0.00', 'Fully paid');
+    }
+
+    public function test_collector_collects_a_previous_stall_debt_before_the_current_stall_bill(): void
+    {
+        $collector = User::factory()->create(['role' => 'collector']);
+        [, $vendor, $currentBill] = $this->vendorWithDecemberBill('3000.00');
+        $previousRental = Rental::factory()->for($vendor)->create(['status' => 'Terminated']);
+        $oldBill = Bill::factory()->for($vendor)->create([
+            'rental_id' => $previousRental->id,
+            'stall_number' => 'OLD-01',
+            'amount' => '2200.00',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'due_date' => '2026-11-10',
+        ]);
+
+        $this->actingAs($collector)->get(route('collector.dashboard'))
+            ->assertOk()
+            ->assertViewHas('rentals', fn ($rentals): bool => $rentals->sole()->vendor->bills->first()->is($oldBill));
+        $this->get(route('collector.vendor', $vendor))
+            ->assertOk()
+            ->assertViewHas('bill', fn (Bill $bill): bool => $bill->is($oldBill))
+            ->assertSee('Stall OLD-01');
+
+        $this->post(route('collector.collection.confirm', $vendor), ['payment_method' => 'Cash'])->assertSessionHasNoErrors();
+        $this->assertBalance($oldBill, '0.00', 'Fully paid');
+        $this->assertBalance($currentBill, '3000.00', 'Unpaid');
+
+        $this->get(route('collector.vendor', $vendor))
+            ->assertViewHas('bill', fn (Bill $bill): bool => $bill->is($currentBill));
     }
 
     public function test_a_single_full_payment_marks_the_bill_fully_paid(): void

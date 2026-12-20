@@ -26,7 +26,7 @@ Admins can access the market management system, including:
 - Stall creation and management
 - Rental contract management
 - Bills and payment collections
-- Payment method configuration for E-Wallet and Maya
+- Payment method configuration for E-Wallet
 - Vendor payment submission review and uploaded proof
 - Rental billing and bill notifications
 - Due-date monitoring
@@ -56,7 +56,7 @@ Collectors can access only the collector workspace:
 - Clickable vendor rows that open a vendor collection detail page
 - Live vendor, stall, rental, bill, and payment information
 - Fee assessment breakdown
-- Black-and-white payment reference QR section
+- Official payment QR published by the admin in Payment Methods
 - Recent field collections
 
 Collector accounts cannot access admin or vendor routes. The account must have
@@ -85,7 +85,7 @@ IMPORTANT CONTROLLERS
 AuthController.php              Login, registration, dashboards, vendors,
                                 stalls, rentals, payments, and reports
 BillingController.php           Bills, payments, receipts, and reversals
-AdminPaymentMethodController.php E-Wallet and Maya settings and QR uploads
+AdminPaymentMethodController.php E-Wallet settings and QR uploads
 RentalBillingController.php     Rental billing and bill notifications
 AdminSupportController.php      Admin support inbox
 VendorSupportController.php     Vendor support requests
@@ -123,7 +123,7 @@ GET  /vendors                   Vendor directory
 GET  /stalls                    Stall management
 GET  /rentals                   Rental contracts
 GET  /payments                  Billing and collections
-GET  /payment-methods           Configure E-Wallet and Maya receiving channels
+GET  /payment-methods           Configure the E-Wallet receiving channel
 PUT  /payment-methods           Save receiving details and QR images
 GET  /payments/{payment}/proof  View a submitted payment proof (admin only)
 GET  /rental-billing            Rental billing
@@ -155,8 +155,8 @@ The collector workspace now includes a vendor detail workflow:
    amount, billing cycle, due date, outstanding balance, and recent payments.
 5. The page includes collection method choices for QR Pay, Cash Hand, and
    Cheque.
-6. The payment reference QR presentation is intentionally black and white for
-   a simple, print-friendly appearance.
+6. The page shows the payment QR published by the admin in Payment Methods.
+   It is grayed out while Cash Hand is selected.
 
 The collector pages read live records from the vendors, stalls, rentals, bills,
 and payments tables. No temporary vendor names or sample payment amounts are
@@ -182,16 +182,16 @@ Payment methods
 ~~~~~~~~~~~~~~~
 - The Payment Methods page is linked from Collections and is restricted to
   admins.
-- Admins can enable or disable E-Wallet and Maya, set the merchant name, receiving
-  number, payment instructions, upload a QR image, and select the default
-  checkout channel.
+- Admins can enable or disable E-Wallet, set the merchant name, receiving number,
+  and payment instructions, and upload a QR image. A QR image is required before
+  E-Wallet can be enabled.
 - Channel settings are stored in the `payment_channels` table. QR images are
   saved to public storage and previewed on the settings page.
 
 Vendor payment submissions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 - Approved vendors can submit a payment against an outstanding bill, select
-  E-Wallet or Maya, and upload a payment reference or proof image.
+  Cash or E-Wallet, and upload a payment reference or proof image.
 - Submitted payments remain pending until Market Administration reviews them.
 - Admins can view submitted proof from the payment receipts table and bill
   detail page, then apply the receipt to its bill to update the paid balance.
@@ -269,5 +269,5 @@ vendor/bin/pint --dirty --format agent
 PROJECT NOTES
 -------------
 - Collector pages use live database records instead of temporary hardcoded data.
-- The collector payment reference QR presentation is black and white.
+- The collector page shows the payment QR published in Payment Methods.
 - Existing README.md was not modified. This file is the separate system guide.

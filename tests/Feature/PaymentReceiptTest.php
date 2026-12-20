@@ -16,6 +16,50 @@ class PaymentReceiptTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_admin_can_reject_a_cash_request_and_the_vendor_can_submit_again(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$vendorUser, $vendor, $bill] = $this->vendorWithBill();
+        $submission = [
+            'bill_id' => $bill->id, 'amount' => '650.00', 'paid_at' => today()->toDateString(),
+            'payment_method' => 'Cash', 'confirmed' => 1,
+        ];
+        $this->actingAs($vendorUser)->post(route('vendor.payment.store'), $submission)->assertSessionHasNoErrors();
+        $payment = Payment::where('vendor_id', $vendor->id)->sole();
+
+        $this->actingAs($admin)->patch(route('payments.verifications.reject', $payment), ['rejection_reason' => ''])
+            ->assertSessionHasErrors('rejection_reason');
+        $this->assertSame('Recorded', $payment->fresh()->status);
+
+        $this->patch(route('payments.verifications.reject', $payment), ['rejection_reason' => 'The cash was never received.'])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('payments.verifications', ['method' => 'cash']));
+        $this->assertSame('Rejected', $payment->fresh()->status);
+        $this->assertSame('0.00', $bill->fresh()->paid_amount);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'cash_payment_rejected', 'subject_id' => $payment->id]);
+        $this->assertSame('Cash payment request rejected', $vendor->notifications()->sole()->data['title']);
+        $this->patch(route('payments.verifications.confirm-cash', $payment), ['confirmed' => 1])->assertSessionHasErrors('payment');
+        $this->get(route('payments.verifications', ['method' => 'cash', 'status' => 'rejected']))
+            ->assertOk()
+            ->assertSee('The cash was never received.');
+
+        $this->actingAs($vendorUser)->get(route('vendor.notifications'))->assertOk()->assertSee('The cash was never received.');
+        $this->post(route('vendor.payment.store'), $submission)->assertSessionHasNoErrors();
+        $this->assertSame(1, Payment::where('vendor_id', $vendor->id)->where('status', 'Recorded')->count());
+    }
+
+    public function test_a_confirmed_cash_payment_cannot_be_rejected(): void
+    {
+        [, $vendor, $bill] = $this->vendorWithBill();
+        $payment = Payment::factory()->for($vendor)->for($bill)->create(['submission_bill_id' => $bill->id]);
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->patch(route('payments.verifications.reject', $payment), ['rejection_reason' => 'Too late.'])
+            ->assertSessionHasErrors('payment');
+
+        $this->assertSame('Paid', $payment->fresh()->status);
+    }
+
     public function test_confirmed_cash_payment_issues_an_official_receipt_to_vendor_collector_and_admin(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

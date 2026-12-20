@@ -5,6 +5,9 @@ namespace App\Notifications;
 use App\Models\Payment;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Tells a vendor that their e-wallet submission or cash payment request was rejected, and why.
+ */
 class EWalletPaymentRejected extends Notification
 {
     public function __construct(public Payment $payment, public string $reason) {}
@@ -21,7 +24,7 @@ class EWalletPaymentRejected extends Notification
         return [
             'kind' => 'e_wallet_payment_rejected',
             'payment_id' => $this->payment->id,
-            'title' => 'E-wallet payment needs attention',
+            'title' => $this->payment->payment_method === 'Cash' ? 'Cash payment request rejected' : 'E-wallet payment needs attention',
             'reason' => $this->reason,
             'reference_number' => $this->payment->reference_number,
             'amount' => $this->payment->amount,

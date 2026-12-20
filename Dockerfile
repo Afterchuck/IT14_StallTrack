@@ -28,6 +28,7 @@ COPY . .
 COPY --from=composer-dependencies /app/vendor ./vendor
 COPY --from=frontend-assets /app/public/build ./public/build
 RUN mkdir -p storage/app/private storage/app/public storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && ln -sfn ../storage/app/public public/storage \
     && chown -R www-data:www-data storage bootstrap/cache
 
 # The commit is injected by the pipeline (--build-arg GIT_COMMIT=<sha>); declared late so a new commit keeps the cached layers above.

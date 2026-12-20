@@ -76,15 +76,11 @@
                 </strong>
                 <div class="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-3">
                     @php
-                        $headerVendor = auth()->user()->vendor;
+                        $hasActiveRental = auth()->user()->vendor?->rentals()->active()->exists() ?? false;
                     @endphp
                     <span class="flex items-center gap-2 text-xs font-medium text-slate-600">
-                        <span class="size-2 rounded-full {{ $headerVendor?->status === 'Active' ? 'bg-emerald-500' : 'bg-amber-400' }}"></span>
-                        @if ($headerVendor?->status === 'Active')
-                            Monthly rental active
-                        @else
-                            Lease {{ $headerVendor?->status ?: 'pending' }}
-                        @endif
+                        <span class="size-2 rounded-full {{ $hasActiveRental ? 'bg-emerald-500' : 'bg-amber-400' }}"></span>
+                        {{ $hasActiveRental ? 'Monthly rental active' : 'No active rental' }}
                     </span>
                     <details class="relative" id="vendor-notification-menu">
                         <summary id="vendor-notification-toggle" class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50" aria-label="Notifications, {{ $unreadNotificationCount }} unread">

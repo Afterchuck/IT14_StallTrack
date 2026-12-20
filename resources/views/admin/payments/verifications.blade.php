@@ -5,6 +5,7 @@
             ? [
                 'pending' => ['label' => 'Awaiting cash collection', 'stored' => 'Recorded'],
                 'approved' => ['label' => 'Paid / Confirmed', 'stored' => \App\Models\Payment::STATUS_APPROVED],
+                'rejected' => ['label' => 'Rejected', 'stored' => \App\Models\Payment::STATUS_REJECTED],
             ]
             : [
                 'pending' => ['label' => 'Pending verification', 'stored' => \App\Models\Payment::STATUS_PENDING_VERIFICATION],
@@ -132,17 +133,31 @@
                             @endif
 
                             @if ($isPending && $isCash)
-                                <form method="POST" action="{{ route('payments.verifications.confirm-cash', $payment) }}" class="mt-5 rounded-md border border-emerald-200 bg-emerald-50 p-3">
-                                    @csrf
-                                    @method('PATCH')
-                                    <p class="m-0 text-xs font-semibold uppercase tracking-wide text-emerald-900">Before confirming</p>
-                                    <ul class="mb-0 mt-2 list-disc space-y-1 pl-5 text-xs text-emerald-900">
-                                        <li>You received PHP {{ number_format((float) $payment->amount, 2) }} in cash from {{ $payment->vendor_name }}.</li>
-                                        <li>The amount will be deducted from {{ $bill ? $bill->period_start->format('F Y') : 'the selected' }} bill and an official receipt will be issued.</li>
-                                    </ul>
-                                    <label class="mt-3 flex items-start gap-2 text-sm text-slate-800"><input class="mt-1" type="checkbox" name="confirmed" value="1" required><span>I confirm the cash was actually received.</span></label>
-                                    <button class="app-btn-primary mt-3 w-full sm:w-auto" type="submit">Confirm cash received</button>
-                                </form>
+                                <div class="mt-5 grid gap-3 sm:grid-cols-2">
+                                    @if ($billBalanceTooLow)
+                                        <div class="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+                                            This request is PHP {{ number_format((float) $payment->amount, 2) }}, but the linked bill has only PHP {{ number_format((float) $bill->balance, 2) }} remaining. Reject it if the bill was paid through another payment.
+                                        </div>
+                                    @else
+                                        <form method="POST" action="{{ route('payments.verifications.confirm-cash', $payment) }}" class="rounded-md border border-emerald-200 bg-emerald-50 p-3">
+                                            @csrf
+                                            @method('PATCH')
+                                            <p class="m-0 text-xs font-semibold uppercase tracking-wide text-emerald-900">Before confirming</p>
+                                            <ul class="mb-0 mt-2 list-disc space-y-1 pl-5 text-xs text-emerald-900">
+                                                <li>You received PHP {{ number_format((float) $payment->amount, 2) }} in cash from {{ $payment->vendor_name }}.</li>
+                                                <li>The amount will be deducted from {{ $bill ? $bill->period_start->format('F Y') : 'the selected' }} bill and an official receipt will be issued.</li>
+                                            </ul>
+                                            <label class="mt-3 flex items-start gap-2 text-sm text-slate-800"><input class="mt-1" type="checkbox" name="confirmed" value="1" required><span>I confirm the cash was actually received.</span></label>
+                                            <button class="app-btn-primary mt-3 w-full sm:w-auto" type="submit">Confirm cash received</button>
+                                        </form>
+                                    @endif
+                                    <form method="POST" action="{{ route('payments.verifications.reject', $payment) }}" class="rounded-md border border-rose-200 bg-rose-50 p-3">
+                                        @csrf
+                                        @method('PATCH')
+                                        <label class="field">Reason for rejection<textarea name="rejection_reason" rows="3" maxlength="1000" required placeholder="For example: the bill was already paid, or the cash was never received"></textarea></label>
+                                        <button class="mt-3 w-full rounded-md bg-rose-700 px-4 py-2.5 text-sm font-semibold text-white" type="submit">Reject cash request</button>
+                                    </form>
+                                </div>
                             @endif
 
                             @if ($isPending && ! $isCash)

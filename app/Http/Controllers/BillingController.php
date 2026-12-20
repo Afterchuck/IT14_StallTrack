@@ -7,7 +7,6 @@ use App\Models\ActivityLog;
 use App\Models\Bill;
 use App\Models\Payment;
 use App\Models\Rental;
-use App\Models\Stall;
 use App\Models\Vendor;
 use App\Notifications\CollectionRecorded;
 use App\Notifications\EWalletPaymentRejected;
@@ -33,39 +32,14 @@ class BillingController extends Controller
      */
     public function index(Request $request, CollectionChart $charts): View
     {
-        $request->validate([
-            'status' => ['nullable', 'in:Outstanding,Unpaid,Partially paid,Fully paid,Overdue'],
-            'vendor_id' => ['nullable', 'integer', 'exists:vendors,id'],
-            'q' => ['nullable', 'string', 'max:100'],
-            'group' => ['nullable', 'in:daily,weekly,monthly,yearly'],
-            'from' => ['nullable', 'date_format:Y-m-d'],
-            'to' => ['nullable', 'date_format:Y-m-d'],
-            'due_from' => ['nullable', 'date_format:Y-m-d'],
-            'due_to' => ['nullable', 'date_format:Y-m-d'],
-            'method' => ['nullable', 'in:Cash,Bank transfer,Other,E-Wallet,Maya,QR Ph,BDO,BPI,Landbank,Unspecified'],
-            'receipt_status' => ['nullable', 'in:Paid,Recorded,Reversed'],
-            'assignment' => ['nullable', 'in:linked,unassigned'],
-            'sort' => ['nullable', 'in:due_asc,due_desc,newest,amount_desc'],
-            'vendor_search' => ['nullable', 'string', 'max:100'],
-            'stall_type' => ['nullable', 'string', 'max:100'],
-            'contract_status' => ['nullable', 'in:Active,Expiring Soon,Pending Review,Inactive'],
-        ]);
-        if ($request->filled('due_from') && $request->filled('due_to') && $request->input('due_from') > $request->input('due_to')) {
-            throw ValidationException::withMessages(['due_to' => 'The due-date end must be on or after its start.']);
-        }
-        $query = Bill::query()->with('vendor');
+        $this->validateCollectionFilters($request);
+        $query = $this->filteredBills($request);
         $payments = Payment::query();
         if ($request->filled('vendor_id')) {
-            $query->where('vendor_id', $request->integer('vendor_id'));
             $payments->where('vendor_id', $request->integer('vendor_id'));
         }
         if ($request->filled('q')) {
             $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($request->input('q'))).'%';
-            $query->where(fn ($bills) => $bills->whereRaw("vendor_name LIKE ? ESCAPE '!'", [$term])
-                ->orWhereRaw("stall_number LIKE ? ESCAPE '!'", [$term])
-                ->orWhereRaw("contract_number LIKE ? ESCAPE '!'", [$term])
-                ->orWhereHas('vendor', fn ($vendors) => $vendors->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
-                ->orWhereHas('payments', fn ($receipts) => $receipts->whereRaw("receipt_number LIKE ? ESCAPE '!'", [$term])));
             $payments->where(fn ($receipts) => $receipts->whereRaw("vendor_name LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("receipt_number LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("reference_number LIKE ? ESCAPE '!'", [$term])
@@ -82,6 +56,102 @@ class BillingController extends Controller
             ->when($request->filled('receipt_status'), fn ($receipts) => $receipts->where('status', $request->input('receipt_status')))
             ->when($request->input('assignment') === 'linked', fn ($receipts) => $receipts->whereNotNull('bill_id'))
             ->when($request->input('assignment') === 'unassigned', fn ($receipts) => $receipts->whereNull('bill_id'));
+        $summaryQuery = (clone $query)->reorder();
+
+        $pendingReviewCount = Payment::where('payment_method', '!=', 'Cash')
+            ->where('status', Payment::STATUS_PENDING_VERIFICATION)
+            ->count()
+            + Payment::where('payment_method', 'Cash')
+                ->where('status', 'Recorded')
+                ->whereNotNull('submission_bill_id')
+                ->count();
+
+        return view('admin.payments.index', [
+            'bills' => $query->paginate(10)->withQueryString(),
+            'vendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get(['id', 'first_name', 'last_name', 'stall_number', 'monthly_rent', 'billing_cycle']),
+            'rentals' => Rental::with(['vendor', 'stall'])->orderBy('vendor_id')->get(),
+            'balanceTotal' => (clone $summaryQuery)->sum('amount') - (clone $summaryQuery)->sum('paid_amount'),
+            'paidTotal' => (clone $payments)->where('status', 'Paid')->whereNull('reversed_at')->sum('amount'),
+            'chart' => $chart,
+            'receipts' => $receipts->with(['bill', 'submissionBill'])->latest('paid_at')->latest('id')
+                ->paginate(10, ['*'], 'receipts_page')->withQueryString(),
+            'pendingReviewCount' => $pendingReviewCount,
+            'cycle' => $this->cycleSummary(),
+        ]);
+    }
+
+    /**
+     * Download every bill matching the current bill filters, not only the visible page, as a CSV file.
+     */
+    public function export(Request $request): StreamedResponse
+    {
+        $this->validateCollectionFilters($request);
+        $bills = $this->filteredBills($request);
+
+        return response()->streamDownload(function () use ($bills): void {
+            $stream = fopen('php://output', 'w');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['Vendor', 'Stall', 'Contract', 'Period start', 'Period end', 'Due date', 'Amount', 'Paid', 'Balance', 'Status']);
+
+            foreach ($bills->cursor() as $bill) {
+                fputcsv($stream, [
+                    $this->csvText($bill->vendor_name),
+                    $this->csvText($bill->stall_number),
+                    $this->csvText($bill->contract_number),
+                    $bill->period_start->toDateString(),
+                    $bill->period_end->toDateString(),
+                    $bill->due_date->toDateString(),
+                    $bill->amount,
+                    $bill->paid_amount,
+                    $bill->balance,
+                    $bill->status.($bill->is_overdue ? ' (Overdue)' : ''),
+                ]);
+            }
+
+            fclose($stream);
+        }, 'stalltrack-bills-'.today()->toDateString().'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function validateCollectionFilters(Request $request): void
+    {
+        $request->validate([
+            'status' => ['nullable', 'in:Outstanding,Unpaid,Partially paid,Fully paid,Overdue'],
+            'vendor_id' => ['nullable', 'integer', 'exists:vendors,id'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'group' => ['nullable', 'in:daily,weekly,monthly,yearly'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+            'due_from' => ['nullable', 'date_format:Y-m-d'],
+            'due_to' => ['nullable', 'date_format:Y-m-d'],
+            'method' => ['nullable', 'in:Cash,E-Wallet,Bank transfer,Unspecified'],
+            'receipt_status' => ['nullable', 'in:Paid,Recorded,Pending Verification,Rejected,Reversed'],
+            'assignment' => ['nullable', 'in:linked,unassigned'],
+            'sort' => ['nullable', 'in:due_asc,due_desc,newest,amount_desc'],
+        ]);
+        if ($request->filled('due_from') && $request->filled('due_to') && $request->input('due_from') > $request->input('due_to')) {
+            throw ValidationException::withMessages(['due_to' => 'The due-date end must be on or after its start.']);
+        }
+    }
+
+    /**
+     * Bills matching the vendor, search, due-date and status filters, in the selected order.
+     *
+     * @return Builder<Bill>
+     */
+    private function filteredBills(Request $request): Builder
+    {
+        $query = Bill::query()->with('vendor');
+        if ($request->filled('vendor_id')) {
+            $query->where('vendor_id', $request->integer('vendor_id'));
+        }
+        if ($request->filled('q')) {
+            $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($request->input('q'))).'%';
+            $query->where(fn ($bills) => $bills->whereRaw("vendor_name LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("stall_number LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("contract_number LIKE ? ESCAPE '!'", [$term])
+                ->orWhereHas('vendor', fn ($vendors) => $vendors->whereRaw("first_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("last_name LIKE ? ESCAPE '!'", [$term])->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]))
+                ->orWhereHas('payments', fn ($receipts) => $receipts->whereRaw("receipt_number LIKE ? ESCAPE '!'", [$term])));
+        }
         $query->when($request->filled('due_from'), fn ($bills) => $bills->whereDate('due_date', '>=', $request->input('due_from')))
             ->when($request->filled('due_to'), fn ($bills) => $bills->whereDate('due_date', '<=', $request->input('due_to')));
         switch ($request->input('status', 'Outstanding')) {
@@ -101,7 +171,6 @@ class BillingController extends Controller
                 $query->outstanding()->whereDate('due_date', '<', today());
                 break;
         }
-        $summaryQuery = clone $query;
         [$column, $direction] = match ($request->input('sort') ?: 'due_asc') {
             'due_asc' => ['due_date', 'asc'],
             'due_desc' => ['due_date', 'desc'],
@@ -110,70 +179,48 @@ class BillingController extends Controller
         };
         $query->orderBy($column, $direction)->orderBy('id');
 
-        $collectionVendorsQuery = Vendor::query()->with([
-            'rentals' => fn ($rentals) => $rentals->with('stall')->orderByDesc('id'),
-            'bills' => fn ($bills) => $bills->outstanding()->orderBy('due_date')->orderByDesc('id'),
-        ])->orderBy('last_name')->orderBy('first_name');
-        $vendorSearch = trim((string) $request->input('vendor_search', ''));
-        $collectionVendorsQuery
-            ->when($vendorSearch !== '', fn ($vendors) => $vendors->where(function ($vendors) use ($vendorSearch): void {
-                $vendors->where('first_name', 'like', '%'.$vendorSearch.'%')
-                    ->orWhere('last_name', 'like', '%'.$vendorSearch.'%')
-                    ->orWhere('email', 'like', '%'.$vendorSearch.'%')
-                    ->orWhere('contact_number', 'like', '%'.$vendorSearch.'%')
-                    ->orWhere('stall_number', 'like', '%'.$vendorSearch.'%')
-                    ->orWhereHas('rentals', fn ($rentals) => $rentals->where('contract_number', 'like', '%'.$vendorSearch.'%'));
+        return $query;
+    }
 
-                if (preg_match('/^(?:VEN-)?(\d+)$/i', $vendorSearch, $matches) === 1) {
-                    $vendors->orWhereKey((int) $matches[1]);
-                }
-            }))
-            ->when($request->filled('stall_type'), fn ($vendors) => $vendors->whereHas('rentals', fn ($rentals) => $rentals->where('status', 'Active')
-                ->where(fn ($rentals) => $rentals->whereNull('end_date')->orWhereDate('end_date', '>=', today()))
-                ->whereHas('stall', fn ($stalls) => $stalls->where('stall_type', $request->input('stall_type')))))
-            ->when($request->input('contract_status') === 'Active', fn ($vendors) => $vendors->whereHas('rentals', fn ($rentals) => $rentals->where('status', 'Active')
-                ->where(fn ($rentals) => $rentals->whereNull('end_date')->orWhereDate('end_date', '>', today()->addDays(30)))))
-            ->when($request->input('contract_status') === 'Expiring Soon', fn ($vendors) => $vendors->whereHas('rentals', fn ($rentals) => $rentals->where('status', 'Active')->whereBetween('end_date', [today(), today()->addDays(30)])))
-            ->when($request->input('contract_status') === 'Pending Review', fn ($vendors) => $vendors->where(fn ($vendors) => $vendors->where('approval_status', 'Pending')
-                ->orWhereHas('rentals', fn ($rentals) => $rentals->where('status', 'Pending'))))
-            ->when($request->input('contract_status') === 'Inactive', fn ($vendors) => $vendors
-                ->whereDoesntHave('rentals', fn ($rentals) => $rentals->where('status', 'Active')
-                    ->where(fn ($rentals) => $rentals->whereNull('end_date')->orWhereDate('end_date', '>=', today())))
-                ->whereDoesntHave('rentals', fn ($rentals) => $rentals->where('status', 'Pending'))
-                ->where(fn ($vendors) => $vendors->where('approval_status', '!=', 'Pending')->orWhereNull('approval_status')));
+    /**
+     * Market-wide totals for bills whose period started this month, plus every overdue balance. Page filters do not apply.
+     *
+     * @return array{month: string, billed: string, billCount: int, cash: string, digital: string, overdue: string, overdueVendors: int}
+     */
+    private function cycleSummary(): array
+    {
+        $cycleBills = Bill::query()
+            ->whereDate('period_start', '>=', today()->startOfMonth())
+            ->whereDate('period_start', '<=', today()->endOfMonth());
+        $collected = fn (array $methods): int => Bill::cents((string) Payment::query()
+            ->whereIn('bill_id', (clone $cycleBills)->select('id'))
+            ->where('status', Payment::STATUS_APPROVED)
+            ->whereIn('payment_method', $methods)
+            ->sum('amount'));
+        $billed = Bill::cents((string) (clone $cycleBills)->sum('amount'));
+        $cash = $collected(['Cash']);
+        $digital = $collected(['Bank transfer', 'E-Wallet', 'Maya']);
+        $overdueBills = Bill::query()->outstanding()->whereDate('due_date', '<', today())->get(['vendor_id', 'amount', 'paid_amount']);
 
-        $monthStart = today()->startOfMonth();
-        $monthEnd = today()->endOfMonth();
-        $currentMonthBills = Bill::whereBetween('created_at', [$monthStart, $monthEnd]);
-        $currentMonthPayments = Payment::where('status', 'Paid')->whereNull('reversed_at')->whereBetween('paid_at', [$monthStart, $monthEnd]);
-        $overdueBills = Bill::outstanding()->whereDate('due_date', '<', today());
-        $pendingReviewCount = Payment::where('payment_method', '!=', 'Cash')
-            ->where('status', Payment::STATUS_PENDING_VERIFICATION)
-            ->count()
-            + Payment::where('payment_method', 'Cash')
-                ->where('status', 'Recorded')
-                ->whereNotNull('submission_bill_id')
-                ->count();
+        return [
+            'month' => today()->format('M'),
+            'billed' => Bill::decimal($billed),
+            'billCount' => (clone $cycleBills)->count(),
+            'cash' => Bill::decimal($cash),
+            'digital' => Bill::decimal($digital),
+            'overdue' => Bill::decimal($overdueBills->sum(fn (Bill $bill): int => Bill::cents($bill->balance))),
+            'overdueVendors' => $overdueBills->unique('vendor_id')->count(),
+        ];
+    }
 
-        return view('admin.payments.index', [
-            'bills' => $query->paginate(10)->withQueryString(),
-            'vendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get(['id', 'first_name', 'last_name', 'stall_number', 'monthly_rent', 'billing_cycle']),
-            'rentals' => Rental::with(['vendor', 'stall'])->orderBy('vendor_id')->get(),
-            'balanceTotal' => (clone $summaryQuery)->sum('amount') - (clone $summaryQuery)->sum('paid_amount'),
-            'paidTotal' => (clone $payments)->where('status', 'Paid')->whereNull('reversed_at')->sum('amount'),
-            'chart' => $chart,
-            'receipts' => $receipts->with(['bill', 'submissionBill'])->latest('paid_at')->latest('id')
-                ->paginate(10, ['*'], 'receipts_page')->withQueryString(),
-            'collectionVendors' => $collectionVendorsQuery->paginate(10, ['*'], 'vendors_page')->withQueryString(),
-            'stallTypes' => Stall::query()->whereNotNull('stall_type')->distinct()->orderBy('stall_type')->pluck('stall_type'),
-            'monthlyBilledTotal' => (clone $currentMonthBills)->sum('amount'),
-            'monthlyBillCount' => (clone $currentMonthBills)->count(),
-            'monthlyCashCollected' => (clone $currentMonthPayments)->where('payment_method', 'Cash')->sum('amount'),
-            'monthlyDigitalCollected' => (clone $currentMonthPayments)->whereIn('payment_method', ['Bank transfer', 'E-Wallet', 'Maya'])->sum('amount'),
-            'monthlyOverdueBalance' => (clone $overdueBills)->sum('amount') - (clone $overdueBills)->sum('paid_amount'),
-            'overdueVendorCount' => (clone $overdueBills)->distinct('vendor_id')->count('vendor_id'),
-            'pendingReviewCount' => $pendingReviewCount,
-        ]);
+    /**
+     * Keep spreadsheet programs from running text that begins like a formula.
+     */
+    private function csvText(?string $value): string
+    {
+        $value = (string) $value;
+
+        return preg_match('/^\s*[=+\-@]|^[\t\r\n]/', $value) === 1 ? "'".$value : $value;
     }
 
     /**
@@ -189,9 +236,6 @@ class BillingController extends Controller
         $methodFilter = $filters['method'] ?? 'e-wallet';
         $isCash = $methodFilter === 'cash';
         $statusFilter = $filters['status'] ?? 'pending';
-        if ($isCash && $statusFilter === 'rejected') {
-            $statusFilter = 'pending';
-        }
         $pendingStatus = $isCash ? 'Recorded' : Payment::STATUS_PENDING_VERIFICATION;
         $storedStatus = [
             'pending' => $pendingStatus,
@@ -351,7 +395,7 @@ class BillingController extends Controller
     }
 
     /**
-     * Reject a pending e-wallet submission without changing the bill balance and notify the vendor with the reason.
+     * Reject a pending e-wallet submission or an uncollected cash request without changing the bill balance, and notify the vendor with the reason.
      */
     public function reject(Request $request, Payment $payment): RedirectResponse
     {
@@ -359,12 +403,18 @@ class BillingController extends Controller
             'rejection_reason' => ['required', 'string', 'max:1000'],
         ]);
 
-        DB::transaction(function () use ($data, $payment, $request): void {
+        $isCash = DB::transaction(function () use ($data, $payment, $request): bool {
             $lockedPayment = Payment::lockForUpdate()->findOrFail($payment->id);
+            $isCash = $lockedPayment->payment_method === 'Cash';
+            $isPending = $isCash
+                ? $lockedPayment->status === 'Recorded' && $lockedPayment->submission_bill_id !== null
+                : $lockedPayment->status === Payment::STATUS_PENDING_VERIFICATION;
 
-            if ($lockedPayment->status !== Payment::STATUS_PENDING_VERIFICATION || $lockedPayment->payment_method === 'Cash') {
-                throw ValidationException::withMessages(['payment' => 'Only pending e-wallet submissions can be rejected here.']);
+            if (! $isPending) {
+                throw ValidationException::withMessages(['payment' => 'Only vendor payments that are still awaiting review can be rejected here.']);
             }
+
+            $submission = $isCash ? 'cash payment request' : 'e-wallet submission';
 
             $lockedPayment->update([
                 'status' => Payment::STATUS_REJECTED,
@@ -372,22 +422,25 @@ class BillingController extends Controller
                 'reviewed_by' => $request->user()->id,
                 'reviewed_at' => now(),
                 'rejection_reason' => $data['rejection_reason'],
-                'notes' => 'Rejected e-wallet submission: '.$data['rejection_reason'],
+                'notes' => 'Rejected '.$submission.': '.$data['rejection_reason'],
             ]);
             $lockedPayment->load('vendor');
             $lockedPayment->vendor?->notify(new EWalletPaymentRejected($lockedPayment, $data['rejection_reason']));
 
             ActivityLog::create([
                 'user_id' => $request->user()->id,
-                'action' => 'e_wallet_payment_rejected',
+                'action' => $isCash ? 'cash_payment_rejected' : 'e_wallet_payment_rejected',
                 'subject_type' => Payment::class,
                 'subject_id' => $lockedPayment->id,
-                'description' => 'Rejected e-wallet submission #'.$lockedPayment->id.'.',
+                'description' => 'Rejected '.$submission.' #'.$lockedPayment->id.'.',
                 'metadata' => ['payment_id' => $lockedPayment->id],
             ]);
+
+            return $isCash;
         });
 
-        return redirect()->route('payments.verifications')->with('success', 'E-wallet submission rejected and the vendor was notified.');
+        return redirect()->route('payments.verifications', $isCash ? ['method' => 'cash'] : [])
+            ->with('success', ($isCash ? 'Cash payment request' : 'E-wallet submission').' rejected and the vendor was notified.');
     }
 
     /**
@@ -431,12 +484,15 @@ class BillingController extends Controller
         return redirect()->route('bills.show', $bill)->with('success', 'Bill created. Record the amount actually received, or apply an existing receipt.');
     }
 
+    /**
+     * Show a bill with its payments and the vendor's unassigned receipts; vendor submissions stay in the review queue.
+     */
     public function show(Bill $bill): View
     {
         return view('admin.payments.bill', [
             'bill' => $bill->load(['vendor', 'payments.recorder', 'payments.reverser']),
             'legacyPayments' => Payment::where('vendor_id', $bill->vendor_id)->whereNull('bill_id')
-                ->whereIn('status', ['Paid', 'Recorded'])->orderByDesc('paid_at')->get(),
+                ->whereNull('submission_bill_id')->whereIn('status', ['Paid', 'Recorded'])->orderByDesc('paid_at')->get(),
         ]);
     }
 
@@ -488,9 +544,11 @@ class BillingController extends Controller
         $payment = DB::transaction(function () use ($data, $bill, $request): Payment {
             $lockedBill = Bill::lockForUpdate()->findOrFail($bill->id);
             $payment = Payment::where('vendor_id', $lockedBill->vendor_id)->lockForUpdate()->findOrFail($data['payment_id']);
-            if ($payment->bill_id || ! in_array($payment->status, ['Paid', 'Recorded'], true)
-                || ($payment->submission_bill_id && (int) $payment->submission_bill_id !== $lockedBill->id)) {
-                throw ValidationException::withMessages(['payment_id' => 'This receipt is already assigned or has been reversed.']);
+            if ($payment->bill_id || ! in_array($payment->status, ['Paid', 'Recorded'], true)) {
+                throw ValidationException::withMessages(['payment_id' => 'This receipt is already assigned, or it is not a confirmed or recorded receipt.']);
+            }
+            if ($payment->submission_bill_id) {
+                throw ValidationException::withMessages(['payment_id' => 'This is a vendor payment request. Confirm or reject it in Vendor payment review.']);
             }
             $this->assertAmountFitsBalance($lockedBill, $payment->amount);
             $payment->update([
