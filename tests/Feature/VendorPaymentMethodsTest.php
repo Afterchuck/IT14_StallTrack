@@ -28,7 +28,7 @@ class VendorPaymentMethodsTest extends TestCase
             'qr_path' => 'payment-channel-qrs/e-wallet.png',
         ]);
         PaymentChannel::create([
-            'provider' => 'Maya',
+            'provider' => 'Unpublished Wallet',
             'is_enabled' => true,
             'qr_path' => null,
         ]);
@@ -59,7 +59,7 @@ class VendorPaymentMethodsTest extends TestCase
             ->assertSee('E-Wallet payment form')
             ->assertSee('Submit E-Wallet payment for verification')
             ->assertSee('data-payment-modal', false)
-            ->assertDontSee('Maya');
+            ->assertDontSee('Unpublished Wallet');
     }
 
     public function test_vendor_can_submit_a_cash_payment_without_a_wallet_reference(): void
@@ -147,64 +147,86 @@ class VendorPaymentMethodsTest extends TestCase
         $this->assertSame(1, Payment::where('vendor_id', $vendor->id)->count());
     }
 
-    public function test_vendor_without_a_bill_can_submit_an_e_wallet_payment(): void
+    public function test_vendor_without_a_bill_sees_a_message_and_cannot_submit_a_payment(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
         $user = User::factory()->create(['role' => 'vendor']);
         $vendor = Vendor::factory()->for($user)->create();
-        Storage::fake('local');
 
         $this->actingAs($user)->get(route('vendor.payment.create'))
             ->assertOk()
-            ->assertSee('Choose a payment method')
-            ->assertSee('Cash submission will be available after a bill is issued')
-            ->assertSee('E-Wallet payment')
-            ->assertSee('demo-e-wallet-qr.svg')
-            ->assertSee('Submit E-Wallet payment')
-            ->assertDontSee('id="account-name-no-bill"', false)
-            ->assertDontSee('id="reference-number-no-bill"', false)
-            ->assertDontSee('id="receipt-no-bill"', false);
+            ->assertSee('No bills yet')
+            ->assertSee("You don't have a stall assigned yet.", false)
+            ->assertSee('No active rental')
+            ->assertDontSee('Monthly rental active')
+            ->assertSee(route('vendor.support'), false)
+            ->assertDontSee('demo-e-wallet-qr.svg')
+            ->assertDontSee('Choose cash or an official e-wallet QR code')
+            ->assertDontSee('name="amount"', false);
 
-        $this->post(route('vendor.payment.store'), [
-            'amount' => '500.00',
-            'paid_at' => today()->toDateString(),
-            'payment_method' => 'E-Wallet',
-            'confirmed' => 1,
-        ])->assertRedirect();
-        $this->assertDatabaseHas('payments', ['vendor_id' => $vendor->id, 'reference_number' => null, 'account_name' => null, 'proof_path' => null]);
-        $this->get(route('vendor.payment.create'))->assertOk()->assertSee('This proof will be added to your E-Wallet payment of PHP 500.00');
+        foreach (['E-Wallet', 'Cash'] as $paymentMethod) {
+            $this->post(route('vendor.payment.store'), [
+                'amount' => '500.00',
+                'paid_at' => today()->toDateString(),
+                'payment_method' => $paymentMethod,
+                'confirmed' => 1,
+            ])->assertSessionHasErrors(['bill_id' => 'You can submit a payment once a bill has been issued.']);
+        }
+        $this->assertSame(0, Payment::count());
+
+        Rental::factory()->for($vendor)->create(['status' => 'Active']);
+        $this->get(route('vendor.payment.create'))
+            ->assertOk()
+            ->assertSee('No bills yet')
+            ->assertSee("Market Administration hasn't issued your first bill yet.", false)
+            ->assertDontSee("You don't have a stall assigned yet.", false)
+            ->assertSee('Monthly rental active')
+            ->assertDontSee('No active rental');
+    }
+
+    public function test_vendor_with_every_bill_paid_sees_that_nothing_is_due(): void
+    {
+        [$user, , $bill] = $this->vendorWithOutstandingBill();
+        $bill->update(['paid_amount' => '1000.00']);
+
+        $this->actingAs($user)->get(route('vendor.payment.create'))
+            ->assertOk()
+            ->assertSee("You're all caught up")
+            ->assertDontSee('No bills yet')
+            ->assertDontSee('name="amount"', false);
+    }
+
+    public function test_vendor_can_still_upload_a_receipt_for_an_earlier_payment_without_a_bill(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['role' => 'admin']);
+        $user = User::factory()->create(['role' => 'vendor']);
+        $vendor = Vendor::factory()->for($user)->create();
+        $payment = Payment::factory()->for($vendor)->create([
+            'amount' => '500.00', 'payment_method' => 'E-Wallet', 'status' => 'Pending Verification',
+        ]);
+
+        $this->actingAs($user)->get(route('vendor.payment.create'))
+            ->assertOk()
+            ->assertSee('No bills yet')
+            ->assertSee('Your E-Wallet payment of PHP 500.00 still needs its receipt.');
         $this->post(route('vendor.payment.proof.store'), [
             'account_name' => 'Vendor Account',
             'reference_number' => 'EWALLET-NO-BILL',
             'proof' => UploadedFile::fake()->image('payment.png'),
-        ])->assertRedirect(route('vendor.payments'));
+        ])->assertRedirect(route('vendor.payments'))->assertSessionHasNoErrors();
 
-        $this->assertDatabaseHas('payments', [
-            'vendor_id' => $vendor->id,
-            'amount' => '500.00',
-            'payment_method' => 'E-Wallet',
-            'reference_number' => 'EWALLET-NO-BILL',
-            'account_name' => 'Vendor Account',
-            'account_number' => null,
-            'submission_bill_id' => null,
-            'status' => 'Pending Verification',
-        ]);
-        $payment = Payment::where('vendor_id', $vendor->id)->sole();
+        $payment->refresh();
+        $this->assertSame('EWALLET-NO-BILL', $payment->reference_number);
+        $this->assertNull($payment->submission_bill_id);
+        $this->assertSame('Pending Verification', $payment->status);
         Storage::disk('local')->assertExists($payment->proof_path);
 
-        $notification = $vendor->notifications()->sole();
-        $this->assertSame('e_wallet_payment_submitted', $notification->data['kind']);
-        $this->assertSame(2, $admin->notifications()->count());
-        $adminNotification = $admin->notifications()->get()->firstWhere('data.reference_number', 'EWALLET-NO-BILL');
+        $adminNotification = $admin->notifications()->sole();
         $this->assertSame('vendor_payment_submitted', $adminNotification->data['kind']);
         $this->assertSame($payment->id, $adminNotification->data['payment_id']);
         $this->assertSame('E-Wallet', $adminNotification->data['payment_method']);
         $this->actingAs($admin)->post(route('admin.notifications.read', $adminNotification))
             ->assertRedirect(route('payments.verifications', ['q' => 'EWALLET-NO-BILL']));
-        $this->actingAs($user)->get(route('vendor.notifications'))
-            ->assertOk()
-            ->assertSee('E-wallet payment under verification')
-            ->assertSee('Payment being verified');
     }
 
     public function test_e_wallet_payment_needs_only_a_published_wallet_then_receipt_and_details_through_payment_proof(): void
@@ -229,6 +251,11 @@ class VendorPaymentMethodsTest extends TestCase
         $this->assertNull($payment->proof_path);
         $this->assertSame('Pending Verification', $payment->status);
         $this->assertSame('0.00', $bill->fresh()->paid_amount);
+        $this->assertSame('e_wallet_payment_submitted', $vendor->notifications()->sole()->data['kind']);
+        $this->get(route('vendor.notifications'))
+            ->assertOk()
+            ->assertSee('E-wallet payment under verification')
+            ->assertSee('Payment being verified');
 
         $admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($admin)->patch(route('payments.verifications.verify', $payment), ['confirmed' => 1])
@@ -620,6 +647,95 @@ class VendorPaymentMethodsTest extends TestCase
         $this->assertSame('0.00', $bill->fresh()->paid_amount);
         Storage::disk('local')->assertExists($payment->proof_path);
         $this->assertSame('vendor_payment_submitted', $admin->notifications()->sole()->data['kind']);
+    }
+
+    public function test_admin_configures_only_e_wallet_and_needs_a_qr_code_to_enable_it(): void
+    {
+        Storage::fake('public');
+        $admin = User::factory()->create(['role' => 'admin']);
+        PaymentChannel::query()->delete();
+
+        $this->actingAs($admin)->get(route('payment-methods.index'))
+            ->assertOk()
+            ->assertSee('E-Wallet')
+            ->assertDontSee('Maya');
+        $channel = PaymentChannel::sole();
+        $this->assertSame('E-Wallet', $channel->provider);
+        $this->assertFalse((bool) $channel->is_enabled);
+
+        $this->put(route('payment-methods.update'), ['channels' => ['E-Wallet' => ['enabled' => 1]]])
+            ->assertSessionHasErrors('channels.E-Wallet.qr');
+        $this->assertFalse((bool) $channel->fresh()->is_enabled);
+
+        $this->put(route('payment-methods.update'), ['channels' => ['E-Wallet' => [
+            'enabled' => 1,
+            'account_name' => 'Public Market',
+            'qr' => UploadedFile::fake()->image('qr.png'),
+        ]]])->assertSessionHasNoErrors()->assertRedirect(route('payment-methods.index'));
+        $this->assertTrue((bool) $channel->fresh()->is_enabled);
+        $this->assertTrue((bool) $channel->fresh()->is_default);
+        Storage::disk('public')->assertExists($channel->fresh()->qr_path);
+
+        $this->put(route('payment-methods.update'), ['channels' => ['E-Wallet' => ['enabled' => 1]]])
+            ->assertSessionHasNoErrors();
+        $this->assertNotNull($channel->fresh()->qr_path);
+    }
+
+    public function test_uploaded_qr_code_loads_from_the_address_the_admin_is_visiting(): void
+    {
+        config(['app.url' => 'http://other-domain.test', 'filesystems.disks.public.url' => 'http://other-domain.test/storage']);
+        Storage::forgetDisk('public');
+        $admin = User::factory()->create(['role' => 'admin']);
+        PaymentChannel::updateOrCreate(['provider' => 'E-Wallet'], [
+            'is_enabled' => true,
+            'is_default' => true,
+            'qr_path' => 'payment-channel-qrs/e-wallet.png',
+        ]);
+
+        $this->actingAs($admin)->get('http://127.0.0.1:8000'.route('payment-methods.index', absolute: false))
+            ->assertOk()
+            ->assertSee('src="http://127.0.0.1:8000/storage/payment-channel-qrs/e-wallet.png"', false);
+    }
+
+    public function test_collector_sees_the_qr_code_published_by_the_admin(): void
+    {
+        $rental = Rental::factory()->create();
+        $channel = PaymentChannel::updateOrCreate(['provider' => 'E-Wallet'], [
+            'is_enabled' => true,
+            'is_default' => true,
+            'account_name' => 'Public Market',
+            'receiving_number' => '+639171234567',
+            'qr_path' => 'payment-channel-qrs/e-wallet.png',
+        ]);
+
+        $this->actingAs(User::factory()->create(['role' => 'collector']))
+            ->get(route('collector.vendor', $rental->vendor))
+            ->assertOk()
+            ->assertSee('src="'.$channel->qrUrl().'"', false)
+            ->assertSee('Public Market')
+            ->assertSee('+639171234567')
+            ->assertDontSee('No payment QR code has been published');
+    }
+
+    public function test_collector_sees_a_message_when_the_admin_has_no_enabled_qr_code(): void
+    {
+        $rental = Rental::factory()->create();
+        $channel = PaymentChannel::updateOrCreate(['provider' => 'E-Wallet'], [
+            'is_enabled' => false,
+            'is_default' => true,
+            'qr_path' => 'payment-channel-qrs/e-wallet.png',
+        ]);
+        $this->actingAs(User::factory()->create(['role' => 'collector']));
+
+        $this->get(route('collector.vendor', $rental->vendor))
+            ->assertOk()
+            ->assertSee('No payment QR code has been published by Market Administration.')
+            ->assertDontSee($channel->qrUrl(), false);
+
+        $channel->update(['is_enabled' => true, 'qr_path' => null]);
+        $this->get(route('collector.vendor', $rental->vendor))
+            ->assertOk()
+            ->assertSee('No payment QR code has been published by Market Administration.');
     }
 
     /** @return array{0: User, 1: Vendor, 2: Bill} */

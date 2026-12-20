@@ -10,7 +10,7 @@
                 </span>
                 <span>
                     <strong class="block text-lg leading-tight tracking-tight">StallTrack</strong>
-                    <span class="mt-0.5 block text-xs text-emerald-100/75">Public Market Portal</span>
+                    <span class="mt-0.5 block text-xs text-emerald-100/75">Trade Center</span>
                 </span>
             </div>
 

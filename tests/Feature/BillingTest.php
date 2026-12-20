@@ -14,6 +14,24 @@ class BillingTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_pending_cash_request_cannot_be_applied_as_an_existing_receipt(): void
+    {
+        $bill = Bill::factory()->create();
+        $request = Payment::factory()->for($bill->vendor)->create([
+            'status' => 'Recorded', 'submission_bill_id' => $bill->id,
+        ]);
+        $receipt = Payment::factory()->for($bill->vendor)->create(['status' => 'Recorded']);
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))->get(route('bills.show', $bill))
+            ->assertOk()
+            ->assertViewHas('legacyPayments', fn ($payments): bool => $payments->sole()->is($receipt));
+        $this->post(route('bills.receipts.allocate', $bill), ['payment_id' => $request->id, 'confirmed' => 1])
+            ->assertSessionHasErrors(['payment_id' => 'This is a vendor payment request. Confirm or reject it in Vendor payment review.']);
+
+        $this->assertSame('Recorded', $request->fresh()->status);
+        $this->assertSame('0.00', $bill->fresh()->paid_amount);
+    }
+
     public function test_admin_creates_a_period_bill_and_rejects_overlap(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

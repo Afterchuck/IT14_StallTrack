@@ -15,6 +15,81 @@ class VendorManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_vendor_search_matches_full_name_stall_and_section_and_combines_with_status(): void
+    {
+        $juan = Vendor::factory()->create(['name' => 'Juan Dela Cruz', 'stall_number' => 'ST-000035', 'market_section' => 'Fresh Produce', 'status' => 'Active']);
+        $other = Vendor::factory()->create(['name' => 'Juan Reyes', 'stall_number' => 'ST-9', 'market_section' => 'Dry Goods', 'status' => 'Inactive']);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $find = fn (array $filters) => $this->get(route('vendors.index', $filters))->assertOk()->viewData('vendors')->pluck('id')->all();
+
+        $this->assertSame([$juan->id], $find(['search' => 'Juan Dela Cruz']));
+        $this->assertSame([$juan->id], $find(['search' => '000035']));
+        $this->assertSame([$juan->id], $find(['search' => 'fresh']));
+        $this->assertEqualsCanonicalizing([$juan->id, $other->id], $find(['search' => 'Juan']));
+        $this->assertSame([$other->id], $find(['search' => 'Juan', 'contract_status' => 'Inactive']));
+        $this->assertSame([], $find(['search' => '%']));
+        $this->get(route('vendors.index'))
+            ->assertSee('id="vendorDirectory"', false)
+            ->assertSee('2 vendors found')
+            ->assertDontSee('All sections');
+    }
+
+    public function test_vendor_summary_counts_every_vendor_regardless_of_page_or_search(): void
+    {
+        Vendor::factory()->count(12)->create(['status' => 'Active', 'monthly_rent' => '100.00']);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+        foreach ([[], ['search' => 'no such vendor']] as $filters) {
+            $this->get(route('vendors.index', $filters))->assertOk()
+                ->assertViewHas('registeredVendors', 12)
+                ->assertViewHas('activeVendors', 12)
+                ->assertViewHas('monthlyRentVolume', fn ($total): bool => (float) $total === 1200.0);
+        }
+    }
+
+    public function test_adding_a_vendor_with_an_email_creates_a_login_that_sets_its_own_password(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)->post(route('vendors.store'), [
+            'first_name' => 'Lina',
+            'last_name' => 'Cruz',
+            'email' => 'Lina@Example.com',
+            'contact_number' => '+63 917 555 0000',
+        ])->assertSessionHasNoErrors()->assertRedirect(route('vendors.index'));
+
+        $user = User::where('email', 'lina@example.com')->sole();
+        $this->assertSame('vendor', $user->role);
+        $this->assertTrue($user->must_set_password);
+        $this->assertSame('+639175550000', $user->mobile_number);
+        $this->assertSame('Approved', $user->vendor->approval_status);
+        $this->assertSame('Active', $user->vendor->status);
+
+        $this->post(route('logout'));
+        $this->post(route('login.store'), ['email' => 'lina@example.com'])->assertRedirect(route('vendor.password.setup'));
+        $this->post(route('vendor.password.setup.store'), [
+            'password' => 'market-stall-2026',
+            'password_confirmation' => 'market-stall-2026',
+        ])->assertSessionHasNoErrors()->assertRedirect(route('vendor.dashboard'));
+        $this->assertAuthenticatedAs($user);
+        $this->get(route('vendor.dashboard'))->assertOk();
+    }
+
+    public function test_adding_a_vendor_rejects_a_used_email_and_allows_no_email(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'email' => 'taken@example.com']);
+        $details = ['first_name' => 'Lina', 'last_name' => 'Cruz'];
+
+        $this->actingAs($admin)->post(route('vendors.store'), [...$details, 'email' => 'TAKEN@example.com'])
+            ->assertSessionHasErrors('email');
+        $this->assertDatabaseCount('vendors', 0);
+
+        $this->post(route('vendors.store'), $details)->assertSessionHasNoErrors();
+        $this->assertNull(Vendor::sole()->user_id);
+        $this->assertSame('Pending', Vendor::sole()->status);
+        $this->assertDatabaseCount('users', 1);
+    }
+
     public function test_admin_can_record_a_payment_without_entering_a_receipt_number(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
@@ -39,7 +114,6 @@ class VendorManagementTest extends TestCase
     {
         $admin = User::factory()->create(['role' => 'admin']);
         Stall::create(['stall_number' => 'A-01', 'market_section' => 'Fresh Produce', 'status' => 'Available']);
-        Stall::create(['stall_number' => 'B-05', 'market_section' => 'Dry Goods', 'status' => 'Available', 'monthly_rate' => 1500]);
         $vendor = Vendor::create([
             'name' => 'Vendor One',
             'email' => 'vendor@example.com',
@@ -92,16 +166,10 @@ class VendorManagementTest extends TestCase
             'first_name' => 'Vendor',
             'last_name' => 'Updated',
             'email' => 'vendor@example.com',
-            'stall_number' => 'B-05',
-            'market_section' => 'Dry Goods',
-            'monthly_rent' => 1500,
-            'billing_cycle' => 'Monthly',
-            'contract_start_date' => today()->toDateString(),
-            'contract_end_date' => today()->addYear()->toDateString(),
             'status' => 'Active',
         ])->assertRedirect(route('vendors.show', $vendor));
 
-        $this->assertDatabaseHas('vendors', ['id' => $vendor->id, 'first_name' => 'Vendor', 'last_name' => 'Updated', 'stall_number' => 'B-05']);
+        $this->assertDatabaseHas('vendors', ['id' => $vendor->id, 'first_name' => 'Vendor', 'last_name' => 'Updated', 'stall_number' => 'A-01']);
         $this->assertDatabaseHas('payments', ['vendor_name' => 'Vendor Updated', 'receipt_number' => $payment->receipt_number]);
     }
 
@@ -134,28 +202,73 @@ class VendorManagementTest extends TestCase
             'contact_number' => '09170000000',
             'residential_address' => 'Market Road',
             'stall_number' => $stall->stall_number,
-            'market_section' => 'Fresh Produce',
-            'monthly_rent' => 1800,
-            'billing_cycle' => 'Monthly',
             'contract_start_date' => today()->toDateString(),
-            'contract_end_date' => today()->addYear()->toDateString(),
             'status' => 'Active',
-        ])->assertRedirect(route('vendors.index'));
+        ])->assertSessionHasNoErrors()->assertRedirect(route('vendors.index'));
 
         $this->assertDatabaseHas('vendors', [
             'id' => $vendor->id,
             'first_name' => 'Updated Popup',
             'last_name' => 'Vendor',
             'email' => 'popup-vendor@example.com',
-            'stall_number' => $stall->stall_number,
+            'stall_number' => null,
+            'contract_start_date' => null,
             'status' => 'Active',
         ]);
-        $this->assertDatabaseHas('stalls', ['id' => $stall->id, 'status' => 'Occupied']);
-        $this->assertDatabaseHas('rentals', [
-            'vendor_id' => $vendor->id,
-            'stall_id' => $stall->id,
-            'status' => 'Active',
-        ]);
+        $this->assertDatabaseHas('stalls', ['id' => $stall->id, 'status' => 'Available']);
+        $this->assertDatabaseCount('rentals', 0);
+    }
+
+    public function test_editing_a_vendor_never_changes_their_rental_and_inactive_requires_ending_it_first(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $stall = Stall::factory()->create(['stall_number' => 'R-01', 'market_section' => 'Dry Goods', 'monthly_rate' => 2500, 'status' => 'Available']);
+        $otherStall = Stall::factory()->create(['status' => 'Available']);
+        $vendor = Vendor::create(['name' => 'Renting Vendor']);
+        $this->actingAs($admin)->post(route('rentals.store'), [
+            'vendor_id' => $vendor->id, 'stall_id' => $stall->id, 'start_date' => '2026-11-05', 'billing_cycle' => 'Monthly', 'status' => 'Active',
+        ])->assertSessionHasNoErrors();
+        $rental = Rental::sole();
+        $details = ['first_name' => 'Renamed', 'last_name' => 'Vendor', 'status' => 'Active'];
+
+        $this->put(route('vendors.update', $vendor), $details)->assertSessionHasNoErrors();
+        $this->put(route('vendors.update', $vendor), [
+            ...$details, 'stall_number' => $otherStall->stall_number, 'market_section' => 'Food Court',
+            'monthly_rent' => 1, 'contract_start_date' => '2026-01-01',
+        ])->assertSessionHasNoErrors();
+        $this->put(route('vendors.update', $vendor), [...$details, 'status' => 'Inactive'])
+            ->assertSessionHasErrors(['status' => "End this vendor's rental on the Rentals page first."]);
+
+        $this->assertSame($rental->getAttributes(), $rental->fresh()->getAttributes());
+        $vendor->refresh();
+        $this->assertSame('Renamed Vendor', $vendor->name);
+        $this->assertSame('Active', $vendor->status);
+        $this->assertSame('R-01', $vendor->stall_number);
+        $this->assertSame('Dry Goods', $vendor->market_section);
+        $this->assertSame('2500.00', $vendor->monthly_rent);
+        $this->assertSame('2026-11-05', $vendor->contract_start_date->toDateString());
+        $this->assertSame('Occupied', $stall->fresh()->status);
+        $this->assertSame('Available', $otherStall->fresh()->status);
+
+        $this->post(route('rentals.end', $rental))->assertSessionHasNoErrors();
+        $this->put(route('vendors.update', $vendor), [...$details, 'status' => 'Inactive'])->assertSessionHasNoErrors();
+        $this->assertSame('Inactive', $vendor->fresh()->status);
+    }
+
+    public function test_vendor_forms_show_the_registered_date_and_no_stall_or_rental_fields(): void
+    {
+        $vendor = Vendor::factory()->create();
+        $vendor->forceFill(['created_at' => '2026-12-14 02:00:00', 'contract_start_date' => '2026-12-19'])->save();
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+        $this->get(route('vendors.index'))->assertOk()->assertSee('data-vendor-date-registered="Dec 14, 2026"', false);
+        $this->get(route('vendors.edit', $vendor))->assertOk()->assertSee('Dec 14, 2026');
+        foreach ([route('vendors.index'), route('vendors.edit', $vendor), route('vendors.create')] as $url) {
+            $page = $this->get($url)->assertOk();
+            foreach (['stall_number', 'market_section', 'monthly_rent', 'billing_cycle', 'contract_start_date'] as $field) {
+                $page->assertDontSee('name="'.$field.'"', false);
+            }
+        }
     }
 
     public function test_admin_can_open_stall_details_and_use_matching_details_and_edit_actions(): void

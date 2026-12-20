@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Storage;
 
 class PaymentChannel extends Model
 {
@@ -26,6 +25,6 @@ class PaymentChannel extends Model
             return asset($this->qr_path);
         }
 
-        return Storage::disk('public')->url($this->qr_path);
+        return asset('storage/'.$this->qr_path);
     }
 }

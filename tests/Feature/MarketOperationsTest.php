@@ -503,12 +503,40 @@ class MarketOperationsTest extends TestCase
         Bill::factory()->for($vendor)->create(['rental_id' => $rental->id]);
 
         $this->actingAs($admin)->from(route('rentals'))->delete(route('rentals.destroy', $rental))
-            ->assertSessionHas('error', 'This rental has billing history and cannot be deleted. Update its status to Terminated instead.');
+            ->assertSessionHas('error', 'This rental has billing history and cannot be deleted while it is not terminated. End the rental first.');
 
         $this->assertModelExists($rental);
         $this->assertDatabaseHas('stalls', ['id' => $stall->id, 'status' => 'Occupied']);
         $this->get(route('rentals'))
-            ->assertSee('This rental has billing history and cannot be deleted. Update its status to Terminated instead.');
+            ->assertSee('This rental has billing history and cannot be deleted while it is not terminated. End the rental first.');
+    }
+
+    public function test_deleting_a_terminated_rental_keeps_its_bills_without_blocking_a_new_stall(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $vendor = Vendor::factory()->create();
+        $oldRental = Rental::factory()->for($vendor)->create(['status' => 'Terminated']);
+        $bill = Bill::factory()->for($vendor)->create([
+            'rental_id' => $oldRental->id, 'stall_number' => $oldRental->stall->stall_number,
+            'contract_number' => $oldRental->contract_number, 'amount' => '2200.00', 'paid_amount' => '200.00',
+        ]);
+        $newRental = Rental::factory()->for($vendor)->create();
+        $period = [$bill->period_start->toDateString(), $bill->period_end->toDateString()];
+
+        $this->actingAs($admin)->get(route('rentals'))
+            ->assertSee('data-delete-url="'.route('rentals.destroy', $oldRental).'"', false);
+        $this->delete(route('rentals.destroy', $oldRental))
+            ->assertRedirect(route('rentals'))
+            ->assertSessionHas('success');
+
+        $this->assertModelMissing($oldRental);
+        $bill->refresh();
+        $this->assertNull($bill->rental_id);
+        $this->assertSame($oldRental->contract_number, $bill->contract_number);
+        $this->assertSame('2000.00', $bill->balance);
+        $this->assertFalse(Bill::overlappingPeriod($vendor->id, $newRental->id, $newRental->stall->stall_number, ...$period)->exists());
+        $this->assertTrue(Bill::overlappingPeriod($vendor->id, $newRental->id, $bill->stall_number, ...$period)->exists());
+        $this->get(route('bills.show', $bill))->assertOk();
     }
 
     public function test_admin_can_view_due_dates_and_reports_workspaces(): void
@@ -539,7 +567,7 @@ class MarketOperationsTest extends TestCase
         $this->assertDatabaseHas('vendors', [
             'first_name' => 'Details Only',
             'last_name' => 'Vendor', 'stall_number' => null,
-            'monthly_rent' => null, 'contract_start_date' => null,
+            'market_section' => null, 'monthly_rent' => null, 'contract_start_date' => null,
             'contract_end_date' => null, 'contract_until' => null, 'status' => 'Pending',
         ]);
         $this->assertDatabaseCount('rentals', 0);
@@ -577,7 +605,6 @@ class MarketOperationsTest extends TestCase
             'contact_number' => '+63 917 555 0000',
             'email' => 'new-vendor@example.com',
             'residential_address' => '123 Market Street',
-            'market_section' => 'General Merchandise',
         ]);
 
         $response->assertSessionHasNoErrors()->assertRedirect(route('vendors.index'));
@@ -591,7 +618,7 @@ class MarketOperationsTest extends TestCase
             'monthly_rent' => null,
             'contract_start_date' => null,
             'contract_end_date' => null,
-            'status' => 'Pending',
+            'status' => 'Active',
         ]);
         $this->assertDatabaseCount('rentals', 0);
         $this->assertDatabaseHas('stalls', ['id' => $stall->id, 'status' => 'Available']);
@@ -615,7 +642,7 @@ class MarketOperationsTest extends TestCase
         $this->assertDatabaseHas('rentals', ['vendor_id' => $vendor->id, 'status' => 'Active']);
         $this->assertDatabaseHas('stalls', ['stall_number' => 'C-01', 'status' => 'Occupied']);
         $this->assertDatabaseHas('vendors', [
-            'id' => $vendor->id, 'stall_number' => 'C-01', 'monthly_rent' => 3500,
+            'id' => $vendor->id, 'stall_number' => 'C-01', 'market_section' => 'General Merchandise', 'monthly_rent' => 3500,
             'billing_cycle' => 'Monthly', 'status' => 'Active',
         ]);
     }

@@ -1,7 +1,47 @@
 <x-layouts.admin title="Collections" active="payments">
-    <section class="page-heading">
-        <h1>Bills &amp; collections</h1>
-        <p>Send contract-based rent bills, then record full or partial payments received by the office.</p>
+    <section class="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <div class="page-heading mb-0">
+            <h1>Collections</h1>
+            <p>Track rent billed to vendors, payments received, and balances still owed for the current billing cycle.</p>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+            <a class="outline-button gap-2" href="{{ route('payment-methods.index') }}">
+                <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 6h9m4 0h5M3 12h3m4 0h11M3 18h11m4 0h3M14 4v4M8 10v4M16 16v4" /></svg>
+                Payment Methods
+            </a>
+            <a class="outline-button gap-2" href="#billing-periods">
+                <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 6h9m4 0h5M3 12h3m4 0h11M3 18h11m4 0h3M14 4v4M8 10v4M16 16v4" /></svg>
+                Filter &amp; Export
+            </a>
+            <a class="black-button gap-2" href="{{ route('payments', ['status' => 'Outstanding']) }}#billing-periods">
+                <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+                Record Payment
+            </a>
+        </div>
+    </section>
+
+    <section class="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Current billing cycle summary">
+        @foreach ([
+            ['label' => 'Total billed ('.$cycle['month'].')', 'amount' => $cycle['billed'], 'note' => $cycle['billCount'].' '.Str::plural('bill', $cycle['billCount']), 'value' => 'text-slate-900', 'accent' => 'bg-slate-400', 'pill' => 'bg-slate-100 text-slate-700'],
+            ['label' => 'Collected cash', 'amount' => $cycle['cash'], 'note' => null, 'value' => 'text-emerald-700', 'accent' => 'bg-emerald-600', 'pill' => ''],
+            ['label' => 'Collected e-cash', 'amount' => $cycle['digital'], 'note' => null, 'value' => 'text-slate-900', 'accent' => 'bg-amber-600', 'pill' => ''],
+            ['label' => 'Overdue', 'amount' => $cycle['overdue'], 'note' => $cycle['overdueVendors'].' '.Str::plural('vendor', $cycle['overdueVendors']), 'value' => 'text-slate-900', 'accent' => 'bg-rose-600', 'pill' => 'bg-rose-50 text-rose-700'],
+        ] as $card)
+            <article class="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex items-center justify-between gap-3">
+                    <h2 class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $card['label'] }}</h2>
+                    <span class="size-2 shrink-0 rounded-full {{ $card['accent'] }}" aria-hidden="true"></span>
+                </div>
+                <p class="mt-2 text-2xl font-bold {{ $card['value'] }}">₱{{ number_format((float) $card['amount'], 2) }}</p>
+                @if ($card['note'])
+                    <span class="mt-1 inline-flex self-start rounded-full px-2 py-0.5 text-xs font-semibold {{ $card['pill'] }}">{{ $card['note'] }}</span>
+                @endif
+                <div class="mt-auto pt-3" aria-hidden="true">
+                    <div class="h-1 rounded-full {{ $card['accent'] }}"></div>
+                </div>
+            </article>
+        @endforeach
     </section>
 
     <section class="vendor-directory-card mb-5 p-5">
@@ -58,7 +98,7 @@
         <a href="{{ route('payments') }}">Reset all</a>
     </form>
 
-    <section class="vendor-directory-card p-5">
+    <section class="vendor-directory-card scroll-mt-4 p-5" id="billing-periods">
         <div class="panel-title">
             <div>
                 <h2>Billing periods</h2>
@@ -94,6 +134,7 @@
                 </select>
             </label>
             <button class="app-btn-primary" type="submit">Filter</button>
+            <button class="outline-button" type="submit" formaction="{{ route('payments.export') }}">Export CSV</button>
         </form>
 
         <x-bill-table :bills="$bills" :manage="true" />
@@ -162,7 +203,7 @@
                 Receipt status
                 <select name="receipt_status">
                     <option value="">All statuses</option>
-                    @foreach (['Paid' => 'Confirmed', 'Recorded' => 'Unconfirmed', 'Reversed' => 'Reversed'] as $value => $label)
+                    @foreach (['Paid' => 'Confirmed', 'Recorded' => 'Unconfirmed', 'Pending Verification' => 'Pending verification', 'Rejected' => 'Rejected', 'Reversed' => 'Reversed'] as $value => $label)
                         <option value="{{ $value }}" @selected(request('receipt_status') === $value)>{{ $label }}</option>
                     @endforeach
                 </select>
@@ -215,12 +256,14 @@
                                     <div class="mt-1"><x-proof-viewer :payment="$payment" /></div>
                                 @endif
                             </td>
-                            <td>{{ $payment->status === 'Paid' ? 'Confirmed' : ($payment->status === 'Recorded' ? 'Pending review' : $payment->status) }}</td>
+                            <td>{{ $payment->status === 'Paid' ? 'Confirmed' : ($payment->status === 'Recorded' ? 'Unconfirmed' : $payment->status) }}</td>
                             <td>
                                 @if ($payment->bill)
                                     <a href="{{ route('bills.show', $payment->bill) }}">#{{ $payment->bill_id }} · {{ $payment->bill->stall_number }}</a>
+                                @elseif ($payment->status === 'Pending Verification' || ($payment->status === 'Recorded' && $payment->submission_bill_id))
+                                    <a href="{{ route('payments.verifications', ['method' => $payment->payment_method === 'Cash' ? 'cash' : 'e-wallet', 'q' => $payment->receipt_number]) }}">Review payment{{ $payment->submission_bill_id ? ' for bill #'.$payment->submission_bill_id : '' }}</a>
                                 @elseif ($payment->submissionBill)
-                                    <a href="{{ route('bills.show', $payment->submissionBill) }}">Review bill #{{ $payment->submission_bill_id }}</a>
+                                    <a href="{{ route('bills.show', $payment->submissionBill) }}">Submitted for bill #{{ $payment->submission_bill_id }}</a>
                                 @else
                                     Unassigned
                                 @endif

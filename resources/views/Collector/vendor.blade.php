@@ -1,30 +1,5 @@
 @php
     $currency = fn ($amount): string => '₱'.number_format((float) $amount, 2);
-    $qrSize = 25;
-    $qrSeed = md5($qrReference);
-    $qrModules = [];
-    for ($row = 0; $row < $qrSize; $row++) {
-        for ($column = 0; $column < $qrSize; $column++) {
-            $finder = static function (int $startRow, int $startColumn) use ($row, $column): bool {
-                if ($row < $startRow || $row >= $startRow + 7 || $column < $startColumn || $column >= $startColumn + 7) {
-                    return false;
-                }
-
-                return $row === $startRow || $row === $startRow + 6 || $column === $startColumn || $column === $startColumn + 6
-                    || ($row >= $startRow + 2 && $row <= $startRow + 4 && $column >= $startColumn + 2 && $column <= $startColumn + 4);
-            };
-            $enabled = $finder(0, 0) || $finder(0, $qrSize - 7) || $finder($qrSize - 7, 0);
-            $hashIndex = ($row * $qrSize + $column) % strlen($qrSeed);
-
-            if (! $enabled && hexdec($qrSeed[$hashIndex]) % 2 === 0) {
-                $enabled = true;
-            }
-
-            if ($enabled) {
-                $qrModules[] = [$row, $column];
-            }
-        }
-    }
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -53,7 +28,36 @@
         <section class="mb-5 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><div class="grid size-12 place-items-center rounded-lg bg-emerald-50 text-xl text-emerald-700">▣</div><div class="mr-auto"><h1 class="text-xl font-bold text-[#10233f]">{{ $vendor->name }}</h1><p class="mt-1 text-xs text-slate-500">{{ $vendor->email ?? 'No email recorded' }} · {{ $vendor->contact_number ?? 'No phone recorded' }}</p><p class="mt-1 text-xs font-semibold text-emerald-700">{{ $stall?->stall_number ?? $rental->contract_number }} · {{ $stall?->market_section ?? 'Unassigned section' }}</p></div><span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">Active rental</span></section>
 
         <div class="grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
-            <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><div class="mb-4 flex items-center justify-between"><div><h2 class="font-bold text-[#10233f]">Scan to Pay</h2><p class="mt-1 text-xs text-slate-500">Black and white payment reference</p></div><span class="rounded-full bg-slate-100 px-3 py-1 text-[10px] font-bold text-slate-700">QR PAY</span></div><div class="flex justify-center rounded-lg bg-slate-50 p-5"><svg class="h-64 w-64 bg-white p-3" viewBox="0 0 {{ $qrSize }} {{ $qrSize }}" role="img" aria-label="Black and white payment reference QR"><rect width="{{ $qrSize }}" height="{{ $qrSize }}" fill="white"/>@foreach ($qrModules as [$row, $column])<rect x="{{ $column }}" y="{{ $row }}" width="1" height="1" fill="black"/>@endforeach</svg></div><p class="mt-3 text-center font-mono text-[10px] text-slate-500">Ref: {{ $qrReference }}</p><strong class="mt-2 block text-center text-3xl text-[#10233f]">{{ $currency($bill?->balance ?? '0.00') }}</strong><p class="mt-1 text-center text-xs text-slate-500">{{ $bill ? 'Outstanding bill balance' : 'No outstanding balance' }}</p></section>
+            <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="mb-4 flex items-center justify-between">
+                    <div>
+                        <h2 class="font-bold text-[#10233f]">Scan to Pay</h2>
+                        <p class="mt-1 text-xs text-slate-500">Official market payment QR</p>
+                    </div>
+                    <span class="rounded-full bg-slate-100 px-3 py-1 text-[10px] font-bold text-slate-700">QR PAY</span>
+                </div>
+                <div class="flex justify-center rounded-lg bg-slate-50 p-5">
+                    @if ($paymentChannel)
+                        <div class="relative">
+                            <div class="text-center transition" data-collection-qr>
+                                <img class="mx-auto size-64 bg-white object-contain p-3" src="{{ $paymentChannel->qrUrl() }}" alt="{{ $paymentChannel->provider }} payment QR code">
+                                <strong class="mt-3 block text-sm text-[#10233f]">{{ $paymentChannel->account_name ?: 'Market Administration' }}</strong>
+                                @if ($paymentChannel->receiving_number)
+                                    <p class="mt-1 text-xs text-slate-600">{{ $paymentChannel->receiving_number }}</p>
+                                @endif
+                            </div>
+                            <div class="absolute inset-x-0 top-0 hidden h-64 place-items-center" data-collection-qr-notice>
+                                <span class="rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white">Not needed for Cash Hand</span>
+                            </div>
+                        </div>
+                    @else
+                        <p class="py-10 text-center text-sm text-slate-500">No payment QR code has been published by Market Administration.</p>
+                    @endif
+                </div>
+                <p class="mt-3 text-center font-mono text-[10px] text-slate-500">Ref: {{ $qrReference }}</p>
+                <strong class="mt-2 block text-center text-3xl text-[#10233f]">{{ $currency($bill?->balance ?? '0.00') }}</strong>
+                <p class="mt-1 text-center text-xs text-slate-500">{{ $bill ? 'Outstanding bill balance' : 'No outstanding balance' }}</p>
+            </section>
 
             <div class="grid gap-5">
                 <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -61,6 +65,9 @@
                     <div class="mt-4 space-y-3 text-sm">
                         <div class="flex justify-between gap-4"><span class="text-slate-500">Rental amount</span><strong>{{ $currency($rental->rent_amount) }}</strong></div>
                         <div class="flex justify-between gap-4"><span class="text-slate-500">Billing cycle</span><strong>{{ $rental->billing_cycle }}</strong></div>
+                        @if ($bill)
+                            <div class="flex justify-between gap-4"><span class="text-slate-500">Bill for</span><strong class="text-right">{{ $bill->stall_number ? 'Stall '.$bill->stall_number.' · ' : '' }}{{ $bill->period_start->format('M d, Y') }} – {{ $bill->period_end->format('M d, Y') }}</strong></div>
+                        @endif
                         <div class="flex justify-between gap-4"><span class="text-slate-500">Due date</span><strong>{{ $bill?->due_date?->format('M d, Y') ?? 'No bill issued' }}</strong></div>
                         <div class="mt-4 flex justify-between rounded-lg bg-emerald-50 p-3 text-emerald-800"><span class="font-semibold">Outstanding balance</span><strong>{{ $bill ? $currency($bill->balance) : $currency('0.00') }}</strong></div>
                     </div>
@@ -152,6 +159,13 @@
                 confirmationPaymentMethod.value = mode;
                 modeLabel.textContent = `Active payment mode: ${mode}`;
                 verifyButton.textContent = mode === 'Cash' ? '◎ Verify & Confirm Cash Received' : '◎ Verify & Confirm Payment Received';
+                const isCash = mode === 'Cash';
+                const collectionQr = document.querySelector('[data-collection-qr]');
+                const collectionQrNotice = document.querySelector('[data-collection-qr-notice]');
+                collectionQr?.classList.toggle('grayscale', isCash);
+                collectionQr?.classList.toggle('opacity-25', isCash);
+                collectionQrNotice?.classList.toggle('hidden', !isCash);
+                collectionQrNotice?.classList.toggle('grid', isCash);
                 document.querySelectorAll('[data-collection-mode]').forEach((option) => {
                     const selected = option.dataset.collectionMode === mode;
                     option.classList.toggle('bg-slate-900', selected);

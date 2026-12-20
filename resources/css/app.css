@@ -67,6 +67,7 @@
     .vendor-status-pill.inactive { @apply bg-slate-100 text-slate-600; }
     .vendor-status-pill.rejected { @apply bg-rose-50 text-rose-700; }
     .vendor-approval-select { @apply min-h-8 max-w-36 cursor-pointer rounded-full border px-2.5 py-1 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2; }
+    .vendor-approval-select:has(option[value=""]:checked) { @apply border-slate-200 bg-slate-100 text-slate-600; }
     .vendor-approval-select:has(option[value="Pending"]:checked) { @apply border-amber-200 bg-amber-50 text-amber-700; }
     .vendor-approval-select:has(option[value="Approved"]:checked) { @apply border-emerald-200 bg-emerald-50 text-emerald-700; }
     .vendor-approval-select:has(option[value="Not approved"]:checked) { @apply border-rose-200 bg-rose-50 text-rose-700; }

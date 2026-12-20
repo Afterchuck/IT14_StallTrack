@@ -105,17 +105,18 @@
                                             aria-label="End rental for {{ $rental->vendor->name }}"
                                             title="End rental and release stall">End Rental</button>
                                     @endif
-                                    @if ($rental->bills_count === 0)
+                                    @if ($rental->bills_count === 0 || $rental->status === 'Terminated')
                                         <button type="button"
                                             class="inline-flex size-8 items-center justify-center rounded border border-rose-200 bg-white text-rose-700 transition hover:bg-rose-50"
                                             data-delete-url="{{ route('rentals.destroy', $rental) }}"
                                             data-contract-number="{{ $rental->contract_number }}"
+                                            data-has-bills="{{ $rental->bills_count > 0 ? '1' : '0' }}"
                                             aria-label="Delete rental {{ $rental->contract_number }}"
                                             title="Delete rental">
                                             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4h6v3m-9 0h12" /></svg>
                                         </button>
                                     @else
-                                        <button type="button" disabled class="inline-flex size-8 items-center justify-center rounded border border-slate-200 bg-slate-50 text-slate-300" aria-label="Cannot delete rental {{ $rental->contract_number }} because it has billing history" title="Rentals with billing history cannot be deleted">
+                                        <button type="button" disabled class="inline-flex size-8 items-center justify-center rounded border border-slate-200 bg-slate-50 text-slate-300" aria-label="Cannot delete rental {{ $rental->contract_number }} because it has billing history" title="End this rental before deleting it. It has billing history.">
                                             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4h6v3m-9 0h12" /></svg>
                                         </button>
                                     @endif
@@ -465,6 +466,7 @@
                 <p class="m-0 text-sm text-slate-600">
                     Are you sure you want to permanently delete rental contract <strong id="deleteRentalContractNumber" class="text-slate-900"></strong>?
                 </p>
+                <p id="deleteRentalBillsNote" class="mb-0 mt-3 text-sm text-slate-600" hidden>Its bills, payments and any unpaid balance will stay on the vendor's record.</p>
             </div>
             <form id="deleteRentalForm" method="POST">
                 @csrf
@@ -553,6 +555,7 @@
                 button.addEventListener('click', function () {
                     document.getElementById('deleteRentalForm').action = button.dataset.deleteUrl;
                     document.getElementById('deleteRentalContractNumber').textContent = button.dataset.contractNumber;
+                    document.getElementById('deleteRentalBillsNote').hidden = button.dataset.hasBills !== '1';
                     openModal('deleteRentalModal');
                 });
             });

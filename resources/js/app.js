@@ -126,17 +126,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    document.querySelectorAll('input[name="default_channel"]').forEach((radio) => {
-        radio.addEventListener('change', () => {
-            document.querySelectorAll('[data-default-preview]').forEach((preview) => {
-                preview.textContent = radio.value;
-            });
-            document.querySelectorAll('[data-default-badge]').forEach((badge) => {
-                badge.hidden = badge.dataset.defaultBadge !== radio.value;
-            });
-        });
-    });
-
     document.querySelectorAll('[data-copy-number]').forEach((button) => {
         button.addEventListener('click', async () => {
             const number = document.querySelector(`[data-preview-number="${button.dataset.copyNumber}"]`)?.textContent?.trim();

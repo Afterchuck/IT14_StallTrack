@@ -25,10 +25,10 @@
     @endif
 
     <section class="vendor-summary-grid">
-        <article><small>Registered vendors</small><strong>{{ $vendors->total() }}</strong></article>
-        <article><small>Active vendors</small><strong>{{ $vendors->where('status', 'Active')->count() }}</strong></article>
+        <article><small>Registered vendors</small><strong>{{ $registeredVendors }}</strong></article>
+        <article><small>Active vendors</small><strong>{{ $activeVendors }}</strong></article>
         <article><small>Pending applications</small><strong>{{ $pendingApplications }}</strong></article>
-        <article><small>Monthly rent volume</small><strong>₱{{ number_format($vendors->sum('monthly_rent'), 2) }}</strong></article>
+        <article><small>Monthly rent volume</small><strong>₱{{ number_format((float) $monthlyRentVolume, 2) }}</strong></article>
     </section>
 
     <div class="vendor-management-actions mt-4 flex flex-wrap items-center gap-3">
@@ -48,22 +48,22 @@
         <p class="basis-full text-xs text-slate-500">CSV columns: first_name, last_name, email, mobile_number (10 digits after +63). Imported accounts will be asked to create a password when they first sign in.</p>
     </div>
 
-    <form class="vendor-filter-bar mt-5" method="GET">
+    <form id="vendorFilterForm" class="vendor-filter-bar mt-5" method="GET" action="{{ route('vendors.index') }}" role="search">
         <label class="vendor-search-control">
-            <input name="search" type="search" value="{{ request('search') }}" placeholder="Search vendor, stall, or section">
+            <input name="search" type="search" maxlength="100" value="{{ request('search') }}" placeholder="Search vendor, stall, or section" aria-label="Search vendor, stall, or section" autocomplete="off">
         </label>
-        <select name="contract_status">
+        <select name="contract_status" aria-label="Vendor status">
             <option value="">All statuses</option>
             <option value="Active" @selected(request('contract_status') === 'Active')>Active</option>
             <option value="Pending" @selected(request('contract_status') === 'Pending')>Pending</option>
             <option value="Inactive" @selected(request('contract_status') === 'Inactive')>Inactive</option>
         </select>
-        <label>Section<select name="stall_type"><option value="">All sections</option>@foreach ($sections as $section)<option @selected(request('stall_type') === $section)>{{ $section }}</option>@endforeach</select></label>
-        <button class="vendor-secondary-action" type="submit">Filter</button>
-        <a href="{{ route('vendors.index') }}">Reset</a>
+        <noscript><button class="vendor-secondary-action" type="submit">Filter</button></noscript>
+        <a id="vendorFilterReset" href="{{ route('vendors.index') }}">Reset</a>
+        <small id="vendorResultCount" role="status">{{ $vendors->total() }} {{ Str::plural('vendor', $vendors->total()) }} found</small>
     </form>
 
-    <section class="vendor-directory-card">
+    <section id="vendorDirectory" class="vendor-directory-card">
         <div class="vendor-directory-scroll">
             <table class="vendor-directory-table">
                 <thead><tr><th>Vendor</th><th>Contact</th><th>Stall</th><th>Section</th><th>Rate</th><th>Status</th><th>Actions</th></tr></thead>
@@ -84,40 +84,20 @@
                             <td>{{ $vendor->monthly_rent ? '₱'.number_format((float) $vendor->monthly_rent, 2) : 'Not set' }}</td>
                             <td>
                                 @if ($vendor->user?->role === 'vendor')
-                                    @php
-                                        $approvalLabel = match ($vendor->approval_status) {
-                                            'Approved' => $vendor->status === 'Active' ? 'Active' : $vendor->status,
-                                            'Pending' => 'Pending',
-                                            'Not approved' => 'Not approved',
-                                            default => $vendor->status,
-                                        };
-                                        $approvalClass = match (true) {
-                                            $vendor->approval_status === 'Pending' => 'pending',
-                                            $vendor->approval_status === 'Not approved' => 'rejected',
-                                            $vendor->status === 'Inactive' => 'inactive',
-                                            default => 'active',
-                                        };
-                                    @endphp
-                                    <div data-vendor-approval>
-                                        <div class="flex items-center gap-2" data-approval-display>
-                                            <span class="vendor-status-pill {{ $approvalClass }}">{{ $approvalLabel }}</span>
-                                            <button type="button" class="inline-flex size-8 items-center justify-center rounded border border-slate-300 bg-white text-slate-500 hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-700" onclick="editVendorApproval(this)" aria-label="Edit account approval for {{ $vendor->name }}" title="Edit account approval">
-                                                <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
-                                            </button>
-                                        </div>
-                                        <form method="POST" action="{{ route('vendors.approval.update', $vendor) }}" class="hidden items-center gap-1.5" data-approval-form>
-                                            @csrf
-                                            @method('PATCH')
-                                            <label class="sr-only" for="approval_status_{{ $vendor->id }}">Account approval for {{ $vendor->name }}</label>
-                                            <select id="approval_status_{{ $vendor->id }}" name="approval_status" class="vendor-approval-select" data-saved-value="{{ $vendor->approval_status }}">
-                                                <option value="Pending" @selected($vendor->approval_status === 'Pending')>Pending</option>
-                                                <option value="Approved" @selected($vendor->approval_status === 'Approved')>Approved</option>
-                                                <option value="Not approved" @selected($vendor->approval_status === 'Not approved')>Not approved</option>
-                                            </select>
-                                            <button class="min-h-8 rounded bg-slate-900 px-3 py-1 text-xs font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2" type="submit">Save</button>
-                                            <button class="min-h-8 rounded border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50" type="button" onclick="cancelVendorApproval(this)">Cancel</button>
-                                        </form>
-                                    </div>
+                                    @php($isInactive = $vendor->approval_status === 'Approved' && $vendor->status === 'Inactive')
+                                    <form method="POST" action="{{ route('vendors.approval.update', $vendor) }}" class="flex items-center gap-1.5" data-approval-form data-vendor-name="{{ $vendor->name }}">
+                                        @csrf
+                                        @method('PATCH')
+                                        <select name="approval_status" class="vendor-approval-select" aria-label="Account status for {{ $vendor->name }}" data-saved-value="{{ $isInactive ? '' : $vendor->approval_status }}" autocomplete="off" required>
+                                            @if ($isInactive)
+                                                <option value="" selected>Inactive</option>
+                                            @endif
+                                            <option value="Pending" @selected($vendor->approval_status === 'Pending')>Pending</option>
+                                            <option value="Approved" @selected($vendor->approval_status === 'Approved' && ! $isInactive)>{{ $vendor->approval_status === 'Approved' && ! $isInactive ? 'Active' : 'Approved' }}</option>
+                                            <option value="Not approved" @selected($vendor->approval_status === 'Not approved')>Not approved</option>
+                                        </select>
+                                        <noscript><button class="vendor-secondary-action" type="submit">Save</button></noscript>
+                                    </form>
                                 @else
                                     <span class="vendor-status-pill {{ $vendor->status === 'Active' ? 'active' : 'pending' }}">{{ $vendor->status }}</span>
                                 @endif
@@ -135,10 +115,7 @@
                                         data-vendor-email="{{ $vendor->email }}"
                                         data-vendor-contact-number="{{ $vendor->contact_number }}"
                                         data-vendor-residential-address="{{ $vendor->residential_address }}"
-                                        data-vendor-stall-number="{{ $vendor->stall_number }}"
-                                        data-vendor-market-section="{{ $vendor->market_section }}"
-                                        data-vendor-monthly-rent="{{ $vendor->monthly_rent }}"
-                                        data-vendor-contract-start-date="{{ $vendor->contract_start_date?->toDateString() }}"
+                                        data-vendor-date-registered="{{ $vendor->created_at?->format('M d, Y') }}"
                                         data-vendor-status="{{ $vendor->status }}"
                                         aria-label="Edit {{ $vendor->name }}"
                                         title="Edit vendor"
@@ -201,19 +178,10 @@
                         <label class="app-modal-field"><span>Last Name <span class="text-rose-500">*</span></span><input type="text" name="last_name" maxlength="255" value="{{ old('last_name') }}" required></label>
                     </div>
                     <div class="app-modal-grid">
-                        <label class="app-modal-field"><span>Email</span><input type="email" name="email" maxlength="255" value="{{ old('email') }}"></label>
+                        <label class="app-modal-field"><span>Email</span><input type="email" name="email" maxlength="255" value="{{ old('email') }}"><small class="text-xs font-normal text-slate-500">Creates a vendor login. Leave blank for no login.</small></label>
                         <label class="app-modal-field"><span>Contact Number</span><input type="text" name="contact_number" maxlength="30" value="{{ old('contact_number') }}"></label>
                     </div>
                     <label class="app-modal-field"><span>Residential Address</span><textarea name="residential_address" rows="2" maxlength="1000">{{ old('residential_address') }}</textarea></label>
-                    <label class="app-modal-field">
-                        <span>Market Section <span class="text-rose-500">*</span></span>
-                        <select name="market_section" required>
-                            <option value="">Select market section</option>
-                            @foreach (['Fresh Produce', 'Dry Goods', 'Food Court', 'Wet Market', 'General Merchandise', 'Apparel & Footwear'] as $section)
-                                <option value="{{ $section }}" @selected(old('market_section') === $section)>{{ $section }}</option>
-                            @endforeach
-                        </select>
-                    </label>
                 </div>
                 <div class="app-modal-footer">
                     <button type="button" class="app-btn-cancel" onclick="closeModal('addVendorModal')">Cancel</button>
@@ -241,7 +209,6 @@
                 <div class="app-confirm-card">
                     <div class="app-confirm-row"><div class="app-confirm-label">Vendor</div><div id="cv_name" class="app-confirm-value font-semibold text-slate-900"></div></div>
                     <div class="app-confirm-row"><div class="app-confirm-label">Contact</div><div id="cv_contact" class="app-confirm-value text-slate-700"></div></div>
-                    <div class="app-confirm-row"><div class="app-confirm-label">Market Section</div><div id="cv_section" class="app-confirm-value text-slate-700"></div></div>
                 </div>
                 <label class="flex items-start gap-2.5 text-xs font-medium text-slate-700 cursor-pointer select-none bg-slate-50 p-3 rounded-lg border border-slate-200">
                     <input type="checkbox" id="cv_agree_checkbox" class="accent-emerald-700 size-4 mt-0.5 shrink-0" onchange="toggleVendorSubmitButton()">
@@ -262,10 +229,6 @@
         data-old-email="{{ old('email') }}"
         data-old-contact-number="{{ old('contact_number') }}"
         data-old-residential-address="{{ old('residential_address') }}"
-        data-old-stall-number="{{ old('stall_number') }}"
-        data-old-market-section="{{ old('market_section') }}"
-        data-old-monthly-rent="{{ old('monthly_rent') }}"
-        data-old-contract-start-date="{{ old('contract_start_date') }}"
         data-old-status="{{ old('status') }}">
         <div class="app-modal-panel">
             <div class="app-modal-header">
@@ -275,7 +238,7 @@
                     </div>
                     <div>
                         <h2 id="editVendorTitle" class="m-0 text-base font-bold text-slate-900">Edit Vendor</h2>
-                        <p class="m-0 mt-0.5 text-xs text-slate-500">Update vendor details and linked stall and rental information.</p>
+                        <p class="m-0 mt-0.5 text-xs text-slate-500">Update the vendor's contact details and status.</p>
                     </div>
                 </div>
                 <button type="button" class="app-modal-close" onclick="closeModal('editVendorModal')" aria-label="Close edit vendor">&times;</button>
@@ -322,40 +285,11 @@
                         <span>Residential Address</span>
                         <textarea name="residential_address" id="edit_vendor_residential_address" rows="2" maxlength="1000"></textarea>
                     </label>
-                    <div class="app-modal-grid">
-                        <label class="app-modal-field">
-                            <span>Linked Stall</span>
-                            <select name="stall_number" id="edit_vendor_stall_number">
-                                <option value="">No stall assigned</option>
-                                @foreach ($editableStalls as $stall)
-                                    <option value="{{ $stall->stall_number }}" data-status="{{ $stall->status }}" data-section="{{ $stall->market_section }}" data-rate="{{ $stall->monthly_rate }}">
-                                        {{ $stall->stall_number }} - {{ $stall->market_section }}
-                                    </option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <label class="app-modal-field">
-                            <span>Market Section</span>
-                            <input type="text" name="market_section" id="edit_vendor_market_section" maxlength="100">
-                        </label>
-                    </div>
-                    <div class="app-modal-grid">
-                        <label class="app-modal-field">
-                            <span>Rental Rate (₱)</span>
-                            <input type="number" name="monthly_rent" id="edit_vendor_monthly_rent" min="0" step="0.01" readonly>
-                        </label>
-                        <label class="app-modal-field">
-                            <span>Billing Cycle</span>
-                            <input type="text" value="Monthly" readonly aria-label="Billing cycle, Monthly">
-                            <input type="hidden" name="billing_cycle" id="edit_vendor_billing_cycle" value="Monthly">
-                        </label>
-                    </div>
-                    <div class="app-modal-grid">
-                        <label class="app-modal-field">
-                            <span>Rental Start <span class="text-rose-500">*</span></span>
-                            <input type="date" name="contract_start_date" id="edit_vendor_contract_start_date" required>
-                        </label>
-                    </div>
+                    <label class="app-modal-field">
+                        <span>Date Registered</span>
+                        <input type="text" id="edit_vendor_date_registered" readonly>
+                    </label>
+                    <p class="m-0 text-xs text-slate-500">Stalls and rentals are managed on the <a class="font-semibold text-emerald-700" href="{{ route('rentals') }}">Rentals page</a>.</p>
                 </div>
                 <div class="app-modal-footer">
                     <button type="button" class="app-btn-cancel" onclick="closeModal('editVendorModal')">Cancel</button>
@@ -399,28 +333,6 @@
 
     {{-- INTERACTIVE MODAL SCRIPTS --}}
     <script>
-        function editVendorApproval(button) {
-            const approvalControl = button.closest('[data-vendor-approval]');
-            const approvalDisplay = approvalControl.querySelector('[data-approval-display]');
-            const approvalForm = approvalControl.querySelector('[data-approval-form]');
-
-            approvalDisplay.classList.add('hidden');
-            approvalForm.classList.remove('hidden');
-            approvalForm.classList.add('flex');
-            approvalForm.querySelector('select').focus();
-        }
-
-        function cancelVendorApproval(button) {
-            const approvalForm = button.closest('[data-approval-form]');
-            const approvalControl = button.closest('[data-vendor-approval]');
-            const approvalSelect = approvalForm.querySelector('select');
-
-            approvalSelect.value = approvalSelect.dataset.savedValue;
-            approvalForm.classList.add('hidden');
-            approvalForm.classList.remove('flex');
-            approvalControl.querySelector('[data-approval-display]').classList.remove('hidden');
-        }
-
         function openModal(modalId) {
             document.getElementById(modalId)?.classList.remove('hidden');
         }
@@ -439,7 +351,6 @@
             const formData = new FormData(form);
             document.getElementById('cv_name').textContent = `${formData.get('first_name')} ${formData.get('last_name')}`;
             document.getElementById('cv_contact').textContent = formData.get('email') || formData.get('contact_number') || 'Not provided';
-            document.getElementById('cv_section').textContent = formData.get('market_section');
             document.getElementById('cv_agree_checkbox').checked = false;
             toggleVendorSubmitButton();
             closeModal('addVendorModal');
@@ -469,10 +380,6 @@
                 ['email', 'vendorEmail', 'oldEmail'],
                 ['contact_number', 'vendorContactNumber', 'oldContactNumber'],
                 ['residential_address', 'vendorResidentialAddress', 'oldResidentialAddress'],
-                ['stall_number', 'vendorStallNumber', 'oldStallNumber'],
-                ['market_section', 'vendorMarketSection', 'oldMarketSection'],
-                ['monthly_rent', 'vendorMonthlyRent', 'oldMonthlyRent'],
-                ['contract_start_date', 'vendorContractStartDate', 'oldContractStartDate'],
                 ['status', 'vendorStatus', 'oldStatus'],
             ];
 
@@ -483,29 +390,110 @@
                     ? modal.dataset[oldData]
                     : button.dataset[vendorData] || '';
             });
-            document.getElementById('edit_vendor_billing_cycle').value = 'Monthly';
-
-            const stallSelect = document.getElementById('edit_vendor_stall_number');
-            Array.from(stallSelect.options).forEach(option => {
-                option.disabled = option.value !== '' && option.dataset.status !== 'Available' && option.value !== button.dataset.vendorStallNumber;
-            });
-            stallSelect.onchange = function () {
-                const selectedOption = this.options[this.selectedIndex];
-                document.getElementById('edit_vendor_market_section').value = selectedOption.dataset.section || '';
-                document.getElementById('edit_vendor_monthly_rent').value = selectedOption.dataset.rate || '';
-            };
-            stallSelect.onchange();
+            document.getElementById('edit_vendor_date_registered').value = button.dataset.vendorDateRegistered || 'Not recorded';
 
             openModal('editVendorModal');
         }
 
         document.addEventListener('DOMContentLoaded', function () {
-            document.querySelectorAll('[data-delete-url]').forEach(function (button) {
-                button.addEventListener('click', function () {
-                    document.getElementById('deleteVendorForm').action = button.dataset.deleteUrl;
-                    document.getElementById('deleteVendorName').textContent = button.dataset.vendorName;
-                    openModal('deleteVendorModal');
+            const directory = document.getElementById('vendorDirectory');
+            const filterForm = document.getElementById('vendorFilterForm');
+            let searchTimer;
+            let activeRequest;
+
+            async function loadVendors(url) {
+                clearTimeout(searchTimer);
+                activeRequest?.abort();
+                const request = activeRequest = new AbortController();
+                directory.setAttribute('aria-busy', 'true');
+
+                try {
+                    const response = await fetch(url, { headers: { Accept: 'text/html' }, credentials: 'same-origin', signal: request.signal });
+                    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                    const results = page.getElementById('vendorDirectory');
+
+                    if (request.signal.aborted) {
+                        return;
+                    }
+                    if (!response.ok || response.redirected || !results) {
+                        throw new Error('Vendor results could not be loaded.');
+                    }
+
+                    directory.replaceChildren(...results.childNodes);
+                    document.getElementById('vendorResultCount').textContent = page.getElementById('vendorResultCount').textContent;
+                    history.replaceState(null, '', url);
+                    directory.removeAttribute('aria-busy');
+                } catch (error) {
+                    if (!request.signal.aborted) {
+                        window.location.href = url;
+                    }
+                }
+            }
+
+            function searchVendors() {
+                const url = new URL(filterForm.action);
+                new FormData(filterForm).forEach(function (value, name) {
+                    if (value.trim() !== '') {
+                        url.searchParams.set(name, value.trim());
+                    }
                 });
+                loadVendors(url.href);
+            }
+
+            filterForm.elements.search.addEventListener('input', function () {
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(searchVendors, 300);
+            });
+            filterForm.elements.contract_status.addEventListener('change', searchVendors);
+            filterForm.addEventListener('submit', function (event) {
+                event.preventDefault();
+                searchVendors();
+            });
+            document.getElementById('vendorFilterReset').addEventListener('click', function (event) {
+                event.preventDefault();
+                filterForm.elements.search.value = '';
+                filterForm.elements.contract_status.value = '';
+                searchVendors();
+            });
+
+            // Leaving the page cancels a search in progress, so it cannot redirect over the new page.
+            window.addEventListener('beforeunload', function () {
+                clearTimeout(searchTimer);
+                activeRequest?.abort();
+            });
+
+            directory.addEventListener('change', function (event) {
+                const statusSelect = event.target.closest('[data-approval-form] select');
+                if (!statusSelect || statusSelect.value === '') {
+                    return;
+                }
+
+                const form = statusSelect.form;
+                if (statusSelect.dataset.savedValue === 'Approved' && !confirm(`Change ${form.dataset.vendorName} to ${statusSelect.value}? They will not be able to sign in.`)) {
+                    statusSelect.value = statusSelect.dataset.savedValue;
+
+                    return;
+                }
+
+                form.action += window.location.search;
+                form.submit();
+            });
+
+            directory.addEventListener('click', function (event) {
+                const deleteButton = event.target.closest('[data-delete-url]');
+                if (deleteButton) {
+                    document.getElementById('deleteVendorForm').action = deleteButton.dataset.deleteUrl;
+                    document.getElementById('deleteVendorName').textContent = deleteButton.dataset.vendorName;
+                    openModal('deleteVendorModal');
+
+                    return;
+                }
+
+                const pageLink = event.target.closest('.vendor-directory-footer a[href]');
+                if (pageLink && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+                    event.preventDefault();
+                    loadVendors(pageLink.href);
+                }
             });
 
             const editModal = document.getElementById('editVendorModal');

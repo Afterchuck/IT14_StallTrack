@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Bill;
 use App\Models\Payment;
+use App\Models\PaymentChannel;
 use App\Models\Rental;
 use App\Models\Stall;
 use App\Models\Vendor;
@@ -68,7 +69,7 @@ class CollectorController extends Controller
 
         if (! $bill || Bill::cents($bill->balance) <= 0) {
             $cashSubmission = null;
-            $bill = $rental->bills()->outstanding()->orderBy('due_date')->first();
+            $bill = $this->oldestOutstandingBill($vendor);
         }
 
         if ($bill === null) {
@@ -159,10 +160,7 @@ class CollectorController extends Controller
      */
     public function vendor(Vendor $vendor): View
     {
-        $rental = Rental::with([
-            'stall',
-            'bills' => fn (HasMany $query) => $query->outstanding()->orderBy('due_date'),
-        ])->where('vendor_id', $vendor->id)->active()->latest()->first();
+        $rental = Rental::with('stall')->where('vendor_id', $vendor->id)->active()->latest()->first();
 
         abort_unless($rental !== null, 404);
 
@@ -177,7 +175,7 @@ class CollectorController extends Controller
 
         if (! $bill || Bill::cents($bill->balance) <= 0) {
             $cashSubmission = null;
-            $bill = $rental->bills->first();
+            $bill = $this->oldestOutstandingBill($vendor);
         }
         $maximumCollectionCents = $bill ? Bill::cents((string) $bill->balance) : 0;
         if ($cashSubmission) {
@@ -200,6 +198,12 @@ class CollectorController extends Controller
                 ->latest('paid_at')
                 ->limit(3)
                 ->get(),
+            'paymentChannel' => PaymentChannel::query()
+                ->where('is_enabled', true)
+                ->whereNotNull('qr_path')
+                ->orderByDesc('is_default')
+                ->orderBy('provider')
+                ->first(),
             'qrReference' => 'ST-'.$vendor->id.'-'.($bill?->id ?? $rental->id),
         ]);
     }
@@ -214,7 +218,7 @@ class CollectorController extends Controller
         $rentals = Rental::with([
             'vendor' => fn ($query) => $query
                 ->withCount('bills')
-                ->with(['bills' => fn (HasMany $bills) => $bills->outstanding()->orderBy('due_date')]),
+                ->with(['bills' => fn (HasMany $bills) => $bills->outstanding()->orderBy('due_date')->orderBy('id')]),
             'stall',
         ])
             ->active()
@@ -243,5 +247,13 @@ class CollectorController extends Controller
             'unreadNotificationCount' => $request->user()->unreadNotifications()->count(),
             'notifications' => $request->user()->notifications()->latest()->limit(5)->get(),
         ]);
+    }
+
+    /**
+     * The bill to collect next. Debts from a vendor's previous stall count, so this matches the roster.
+     */
+    private function oldestOutstandingBill(Vendor $vendor): ?Bill
+    {
+        return $vendor->bills()->outstanding()->orderBy('due_date')->orderBy('id')->first();
     }
 }

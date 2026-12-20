@@ -333,7 +333,10 @@ class AuthController extends Controller
             ->get();
         $proofTargetPayment = $this->paymentAwaitingProof($vendor?->id ?? 0)->first();
 
-        return view('vendor.payment-create', compact('vendor', 'bills', 'paymentChannels', 'proofTargetPayment'));
+        $hasBeenBilled = $bills->isNotEmpty() || ($vendor?->bills()->exists() ?? false);
+        $hasActiveRental = $vendor?->rentals()->active()->exists() ?? false;
+
+        return view('vendor.payment-create', compact('vendor', 'bills', 'paymentChannels', 'proofTargetPayment', 'hasBeenBilled', 'hasActiveRental'));
     }
 
     /**
@@ -588,12 +591,14 @@ class AuthController extends Controller
         $eWalletProviders = $paymentChannels->pluck('provider')->all();
 
         $validated = $request->validate([
-            'bill_id' => [Rule::requiredIf($request->input('payment_method') === 'Cash'), 'nullable', 'integer'],
+            'bill_id' => ['required', 'integer'],
             'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'payment_method' => ['required', 'string', Rule::in(['Cash', ...$eWalletProviders])],
             'proof' => ['nullable', 'image', 'mimes:jpg,jpeg,png', 'max:5120'],
             'confirmed' => ['accepted'],
+        ], [
+            'bill_id.required' => 'You can submit a payment once a bill has been issued.',
         ]);
 
         $vendor = $this->currentVendor();
@@ -610,25 +615,21 @@ class AuthController extends Controller
             }
 
             $payment = DB::transaction(function () use ($validated, $vendor, $proofPath): Payment {
-                $bill = null;
+                $bill = Bill::where('vendor_id', $vendor->id)->lockForUpdate()->findOrFail($validated['bill_id']);
 
-                if ($validated['bill_id'] ?? null) {
-                    $bill = Bill::where('vendor_id', $vendor->id)->lockForUpdate()->findOrFail($validated['bill_id']);
+                if (Bill::cents($bill->balance) <= 0) {
+                    throw ValidationException::withMessages(['bill_id' => 'This billing period is already fully paid. No further payment is needed.']);
+                }
 
-                    if (Bill::cents($bill->balance) <= 0) {
-                        throw ValidationException::withMessages(['bill_id' => 'This billing period is already fully paid. No further payment is needed.']);
-                    }
+                $this->ensureAmountFitsUnreservedBalance($bill, (string) $validated['amount']);
 
-                    $this->ensureAmountFitsUnreservedBalance($bill, (string) $validated['amount']);
-
-                    if ($validated['payment_method'] === 'Cash'
-                        && Payment::where('vendor_id', $vendor->id)
-                            ->where('submission_bill_id', $bill->id)
-                            ->where('payment_method', 'Cash')
-                            ->where('status', 'Recorded')
-                            ->exists()) {
-                        throw ValidationException::withMessages(['bill_id' => 'A cash payment for this bill is already awaiting collection.']);
-                    }
+                if ($validated['payment_method'] === 'Cash'
+                    && Payment::where('vendor_id', $vendor->id)
+                        ->where('submission_bill_id', $bill->id)
+                        ->where('payment_method', 'Cash')
+                        ->where('status', 'Recorded')
+                        ->exists()) {
+                    throw ValidationException::withMessages(['bill_id' => 'A cash payment for this bill is already awaiting collection.']);
                 }
 
                 $amountCents = Bill::cents((string) $validated['amount']);
@@ -644,7 +645,7 @@ class AuthController extends Controller
                     'paid_at' => $validated['paid_at'],
                     'payment_method' => $validated['payment_method'],
                     'proof_path' => $proofPath,
-                    'submission_bill_id' => $bill?->id,
+                    'submission_bill_id' => $bill->id,
                     'status' => $validated['payment_method'] === 'Cash' ? 'Recorded' : 'Pending Verification',
                     'notes' => $validated['payment_method'] === 'Cash'
                         ? 'Vendor will pay cash to Market Administration for confirmation.'
@@ -678,13 +679,7 @@ class AuthController extends Controller
 
     public function createVendor(): View
     {
-        $stalls = Stall::where('status', 'Available')
-            ->orderBy('stall_number')
-            ->get();
-
-        return view('admin.vendors.create', [
-            'stalls' => $stalls,
-        ]);
+        return view('admin.vendors.create');
     }
 
     public function showVendor(Vendor $vendor): View
@@ -699,106 +694,35 @@ class AuthController extends Controller
 
     public function editVendor(Vendor $vendor): View
     {
-        $stalls = Stall::where('status', 'Available')
-            ->when($vendor->stall_number, function ($query) use ($vendor): void {
-                $query->orWhere('stall_number', $vendor->stall_number);
-            })
-            ->orderBy('stall_number')
-            ->get();
-
-        return view('admin.vendors.edit', [
-            'vendor' => $vendor,
-            'stalls' => $stalls,
-        ]);
+        return view('admin.vendors.edit', ['vendor' => $vendor]);
     }
 
+    /**
+     * Update a vendor's contact details and status. Rentals and stalls are changed only from the Rentals page.
+     */
     public function updateVendor(Request $request, Vendor $vendor): RedirectResponse
     {
         $validated = $request->validate([
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
-            'stall_number' => ['nullable', 'string', 'max:20', 'exists:stalls,stall_number'],
             'contact_number' => ['nullable', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:255', 'unique:vendors,email,'.$vendor->id],
             'residential_address' => ['nullable', 'string', 'max:1000'],
-            'market_section' => ['nullable', 'string', 'max:100'],
-            'monthly_rent' => ['nullable', 'numeric', 'min:0'],
-            'billing_cycle' => ['required', 'in:Monthly'],
-            'contract_start_date' => ['required', 'date'],
-            'contract_end_date' => ['nullable', 'date', 'after_or_equal:contract_start_date'],
             'status' => ['required', 'in:Active,Inactive'],
         ]);
-        $validated['stall_number'] = $validated['stall_number'] ?? null;
-        $validated['market_section'] = $validated['market_section'] ?? null;
-        $validated['monthly_rent'] = $validated['monthly_rent'] ?? null;
 
         DB::transaction(function () use ($validated, $vendor): void {
-            $oldStallNumber = $vendor->stall_number;
-            $oldStall = $oldStallNumber
-                ? Stall::query()->lockForUpdate()->where('stall_number', $oldStallNumber)->first()
-                : null;
-            $newStall = filled($validated['stall_number'])
-                ? Stall::query()->lockForUpdate()->where('stall_number', $validated['stall_number'])->firstOrFail()
-                : null;
-            if ($newStall?->monthly_rate !== null) {
-                $validated['monthly_rent'] = $newStall->monthly_rate;
-            } elseif ($newStall && $validated['status'] === 'Active') {
-                throw ValidationException::withMessages(['stall_number' => 'Set a rental rate for the selected stall before assigning it.']);
-            }
-            $existingRentalId = $newStall
-                ? Rental::query()
-                    ->where('vendor_id', $vendor->id)
-                    ->where('stall_id', $newStall->id)
-                    ->where('status', 'Active')
-                    ->value('id')
-                : null;
+            Vendor::query()->lockForUpdate()->findOrFail($vendor->id);
 
-            if ($newStall && $validated['status'] === 'Active') {
-                $this->ensureStallAvailable($newStall, $existingRentalId);
+            if ($validated['status'] === 'Inactive' && $vendor->rentals()->active()->exists()) {
+                throw ValidationException::withMessages(['status' => "End this vendor's rental on the Rentals page first."]);
             }
 
-            $vendor->update([...$validated, 'contract_end_date' => null, 'contract_until' => null]);
+            $vendor->update($validated);
             Payment::where('vendor_id', $vendor->id)->update(['vendor_name' => $vendor->name]);
 
             $vendorUser = $vendor->user()->where('role', 'vendor')->first();
             $vendorUser?->update(['first_name' => $vendor->first_name, 'last_name' => $vendor->last_name]);
-
-            if ($oldStallNumber && $oldStallNumber !== $vendor->stall_number) {
-                if (! Vendor::where('stall_number', $oldStallNumber)->where('id', '!=', $vendor->id)->where('status', 'Active')->exists()) {
-                    $oldStall?->update(['status' => 'Available']);
-                }
-                Rental::where('vendor_id', $vendor->id)
-                    ->whereHas('stall', fn ($q) => $q->where('stall_number', $oldStallNumber))
-                    ->update(['status' => 'Terminated', 'end_date' => today()]);
-            }
-
-            if (! $newStall) {
-                Rental::where('vendor_id', $vendor->id)->where('status', 'Active')->update(['status' => 'Terminated', 'end_date' => today()]);
-                $this->clearVendorAssignmentIfUnoccupied($vendor);
-
-                return;
-            }
-
-            $newStall->update(['status' => $vendor->status === 'Active' ? 'Occupied' : 'Available']);
-
-            if ($vendor->status === 'Active') {
-                Rental::updateOrCreate(
-                    [
-                        'vendor_id' => $vendor->id,
-                        'stall_id' => $newStall->id,
-                    ],
-                    [
-                        'start_date' => $vendor->contract_start_date,
-                        'end_date' => null,
-                        'rent_amount' => $vendor->monthly_rent,
-                        'billing_cycle' => $vendor->billing_cycle,
-                        'status' => 'Active',
-                    ]
-                );
-            } else {
-                Rental::where('vendor_id', $vendor->id)->where('status', 'Active')->update(['status' => 'Terminated', 'end_date' => today()]);
-                $this->clearVendorAssignmentIfUnoccupied($vendor);
-            }
         });
 
         $this->recordActivity('updated', $vendor, "Updated vendor {$vendor->name}.");
@@ -810,6 +734,9 @@ class AuthController extends Controller
         return redirect()->route('vendors.show', $vendor)->with('success', 'Vendor details and linked payment records updated.');
     }
 
+    /**
+     * Change a vendor's account approval and keep their status in step. A vendor who is renting stays Active until the rental is ended.
+     */
     public function updateVendorApproval(Request $request, Vendor $vendor): RedirectResponse
     {
         $validated = $request->validate([
@@ -822,11 +749,24 @@ class AuthController extends Controller
             ]);
         }
 
-        $vendor->update(['approval_status' => $validated['approval_status']]);
+        DB::transaction(function () use ($validated, $vendor): void {
+            Vendor::query()->lockForUpdate()->findOrFail($vendor->id);
+
+            $vendor->update([
+                'approval_status' => $validated['approval_status'],
+                'status' => $vendor->rentals()->active()->exists() ? 'Active' : match ($validated['approval_status']) {
+                    'Approved' => 'Active',
+                    'Pending' => 'Pending',
+                    'Not approved' => 'Inactive',
+                },
+            ]);
+        });
         $this->recordActivity('updated', $vendor, "Changed {$vendor->name}'s account approval to {$validated['approval_status']}.");
 
-        return redirect()->route('vendors.index')
-            ->with('success', "{$vendor->name}'s account status is now {$validated['approval_status']}.");
+        $statusLabel = $validated['approval_status'] === 'Approved' ? 'Active' : $validated['approval_status'];
+
+        return redirect()->route('vendors.index', array_filter($request->query(), fn ($value, $key): bool => in_array($key, ['search', 'contract_status', 'page'], true) && is_string($value) && $value !== '', ARRAY_FILTER_USE_BOTH))
+            ->with('success', "{$vendor->name}'s account status is now {$statusLabel}.");
     }
 
     public function destroyVendor(Vendor $vendor): RedirectResponse
@@ -908,28 +848,24 @@ class AuthController extends Controller
         return redirect()->route('vendors.show', $vendor)->with('success', 'Payment marked as paid. Remaining balance on bill #'.$bill->id.': PHP '.number_format((float) $bill->balance, 2).'.');
     }
 
+    /**
+     * List vendors matching the search and status. The page's live search requests this same view; the summary always covers every vendor.
+     */
     public function vendors(Request $request): View|JsonResponse
     {
         $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
-            'stall_type' => ['nullable', 'string', 'max:100'],
             'contract_status' => ['nullable', 'in:Active,Pending,Inactive'],
         ]);
         $query = Vendor::with('user')->latest()->latest('id');
         $search = trim((string) $request->input('search', ''));
 
         if ($search !== '') {
-            $query->where(function ($vendorQuery) use ($search): void {
-                $vendorQuery->where('first_name', 'like', "%{$search}%")
-                    ->orWhere('last_name', 'like', "%{$search}%")
-                    ->orWhere('market_section', 'like', "%{$search}%")
-                    ->orWhere('stall_number', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%");
-            });
-        }
-
-        if ($request->filled('stall_type')) {
-            $query->where('market_section', $request->input('stall_type'));
+            $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
+            $query->where(fn ($vendors) => $vendors->whereRaw("CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, '')) LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("market_section LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("stall_number LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("email LIKE ? ESCAPE '!'", [$term]));
         }
 
         if ($request->filled('contract_status')) {
@@ -967,9 +903,10 @@ class AuthController extends Controller
 
         return view('admin.vendors.index', [
             'vendors' => $vendors,
+            'registeredVendors' => Vendor::count(),
+            'activeVendors' => Vendor::where('status', 'Active')->count(),
             'pendingApplications' => Vendor::where('approval_status', 'Pending')->count(),
-            'sections' => Vendor::whereNotNull('market_section')->distinct()->orderBy('market_section')->pluck('market_section'),
-            'editableStalls' => Stall::orderBy('stall_number')->get(),
+            'monthlyRentVolume' => Vendor::sum('monthly_rent'),
         ]);
     }
 
@@ -1495,6 +1432,9 @@ class AuthController extends Controller
         return redirect()->route('rentals')->with('success', "Rental contract {$rental->contract_number} ended and stall {$stall->stall_number} released.");
     }
 
+    /**
+     * Delete a rental. A billed rental must be terminated first; its bills and payments stay with the vendor, only unlinked from it.
+     */
     public function destroyRental(Rental $rental): RedirectResponse
     {
         $contractNumber = $rental->contract_number;
@@ -1507,7 +1447,11 @@ class AuthController extends Controller
             $wasActive = $rental->status === 'Active';
 
             if ($rental->bills()->exists()) {
-                return false;
+                if ($rental->status !== 'Terminated') {
+                    return false;
+                }
+
+                $rental->bills()->update(['rental_id' => null, 'contract_number' => $rental->contract_number]);
             }
 
             $rental->delete();
@@ -1524,7 +1468,7 @@ class AuthController extends Controller
         });
 
         if (! $deleted) {
-            return back()->with('error', 'This rental has billing history and cannot be deleted. Update its status to Terminated instead.');
+            return back()->with('error', 'This rental has billing history and cannot be deleted while it is not terminated. End the rental first.');
         }
 
         $this->recordActivity('deleted', null, "Deleted rental contract {$contractNumber}.", ['rental_id' => $rentalId]);
@@ -1532,15 +1476,21 @@ class AuthController extends Controller
         return redirect()->route('rentals')->with('success', "Rental contract {$contractNumber} deleted successfully.");
     }
 
+    /**
+     * Add a vendor record. When an email is given, an approved login is created with it and the vendor sets a password at first sign-in.
+     */
     public function storeVendor(Request $request): RedirectResponse
     {
+        if (is_string($request->input('email'))) {
+            $request->merge(['email' => strtolower(trim($request->input('email')))]);
+        }
+
         $validated = $request->validate([
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
             'contact_number' => ['nullable', 'string', 'max:30'],
-            'email' => ['nullable', 'email', 'max:255'],
+            'email' => ['nullable', 'email', 'max:255', 'unique:users,email', 'unique:vendors,email'],
             'residential_address' => ['nullable', 'string', 'max:1000'],
-            'market_section' => ['required', 'string', 'max:100'],
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=4096,max_height=4096'],
         ]);
 
@@ -1553,11 +1503,33 @@ class AuthController extends Controller
 
         unset($validated['photo']);
         $validated['status'] = 'Pending';
-        $vendor = Vendor::create($validated);
 
-        $this->recordActivity('created', $vendor, "Created vendor {$vendor->name}.");
+        $vendor = DB::transaction(function () use ($validated): Vendor {
+            if (filled($validated['email'] ?? null)) {
+                $mobileNumber = preg_replace('/[\s()-]+/', '', (string) ($validated['contact_number'] ?? ''));
+                $user = User::create([
+                    'first_name' => $validated['first_name'],
+                    'last_name' => $validated['last_name'],
+                    'email' => $validated['email'],
+                    'mobile_number' => preg_match('/^\+63\d{10}$/D', $mobileNumber) === 1 ? $mobileNumber : null,
+                    'password' => bin2hex(random_bytes(32)),
+                    'must_set_password' => true,
+                    'role' => 'vendor',
+                ]);
+                $validated['user_id'] = $user->id;
+                $validated['approval_status'] = 'Approved';
+                $validated['status'] = 'Active';
+            }
 
-        return redirect()->route('vendors.index')->with('success', "Vendor {$vendor->name} added successfully.");
+            $vendor = Vendor::create($validated);
+            $this->recordActivity('created', $vendor, "Created vendor {$vendor->name}.");
+
+            return $vendor;
+        });
+
+        return redirect()->route('vendors.index')->with('success', "Vendor {$vendor->name} added successfully. ".($vendor->user_id
+            ? "They can sign in with {$vendor->email} and set a password the first time."
+            : 'No login was created because no email was entered.'));
     }
 
     public function vendorImportTemplate(): StreamedResponse

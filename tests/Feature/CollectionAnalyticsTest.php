@@ -18,6 +18,22 @@ class CollectionAnalyticsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_receipts_filter_by_review_status_and_bank_transfer_method(): void
+    {
+        $pending = Payment::factory()->create(['payment_method' => 'E-Wallet', 'status' => 'Pending Verification']);
+        $rejected = Payment::factory()->create(['payment_method' => 'E-Wallet', 'status' => 'Rejected']);
+        $transfer = Payment::factory()->create(['payment_method' => 'Bank transfer']);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+        $this->get(route('payments', ['receipt_status' => 'Pending Verification']))
+            ->assertSee('Review payment')
+            ->assertViewHas('receipts', fn ($receipts): bool => $receipts->sole()->is($pending));
+        $this->get(route('payments', ['receipt_status' => 'Rejected']))
+            ->assertViewHas('receipts', fn ($receipts): bool => $receipts->sole()->is($rejected));
+        $this->get(route('payments', ['method' => 'Bank transfer']))
+            ->assertViewHas('receipts', fn ($receipts): bool => $receipts->sole()->is($transfer));
+    }
+
     public function test_daily_chart_counts_confirmed_installments_exactly_and_fills_empty_days(): void
     {
         $vendor = Vendor::factory()->create();
@@ -135,6 +151,7 @@ class CollectionAnalyticsTest extends TestCase
             'due date order' => [['due_from' => '2026-11-01', 'due_to' => '2026-10-01'], 'due_to'],
             'search array' => [['q' => ['invalid']], 'q'],
             'method' => [['method' => 'Invalid'], 'method'],
+            'retired method' => [['method' => 'Maya'], 'method'],
         ];
     }
 
@@ -152,13 +169,13 @@ class CollectionAnalyticsTest extends TestCase
     public function test_directory_and_rental_billing_filters_combine(): void
     {
         $vendor = Vendor::factory()->create(['name' => 'Target Vendor', 'market_section' => 'Dry', 'status' => 'Inactive']);
-        Vendor::factory()->create(['name' => 'Target Other', 'market_section' => 'Wet']);
+        Vendor::factory()->create(['name' => 'Target Other', 'market_section' => 'Wet', 'status' => 'Active']);
         $stall = Stall::factory()->create(['market_section' => 'Dry', 'status' => 'Occupied']);
         $rental = Rental::factory()->for($vendor)->for($stall)->create(['billing_cycle' => 'Weekly', 'contract_number' => 'FIND-CONTRACT']);
         Rental::factory()->create(['billing_cycle' => 'Monthly']);
         $this->actingAs(User::factory()->create(['role' => 'admin']));
 
-        $this->get(route('vendors.index', ['search' => 'Target', 'stall_type' => 'Dry', 'contract_status' => 'Inactive']))
+        $this->get(route('vendors.index', ['search' => 'Target', 'contract_status' => 'Inactive']))
             ->assertViewHas('vendors', fn ($vendors): bool => $vendors->total() === 1 && $vendors->first()->id === $vendor->id);
         $this->get(route('stalls', ['section' => 'Dry', 'status' => 'Occupied']))
             ->assertViewHas('stalls', fn ($stalls): bool => $stalls->total() === 1);
@@ -234,5 +251,75 @@ class CollectionAnalyticsTest extends TestCase
         $this->get(route('payments', ['status' => '']))->assertOk()
             ->assertSee('name="status" value=""', false)
             ->assertViewHas('bills', fn ($bills): bool => $bills->total() === 1);
+    }
+
+    public function test_collections_header_links_to_its_actions(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+        $this->get(route('payments'))->assertOk()
+            ->assertSeeInOrder(['Payment Methods', 'Filter & Export', 'Record Payment', 'Total billed', 'Collected cash', 'Collected e-cash', 'Overdue'])
+            ->assertSee('href="'.route('payment-methods.index').'"', false)
+            ->assertSee('href="#billing-periods"', false)
+            ->assertSee('href="'.route('payments', ['status' => 'Outstanding']).'#billing-periods"', false)
+            ->assertSee('id="billing-periods"', false)
+            ->assertSee('formaction="'.route('payments.export').'"', false);
+    }
+
+    public function test_cycle_cards_count_confirmed_payments_for_this_month_and_all_overdue_bills(): void
+    {
+        $this->travelTo('2026-10-20 09:00:00');
+        $vendor = Vendor::factory()->create();
+        $bill = Bill::factory()->for($vendor)->create(['amount' => '1000.00', 'paid_amount' => '350.50', 'due_date' => '2026-10-10']);
+        Bill::factory()->create(['amount' => '1000.00']);
+        Bill::factory()->for($vendor)->create(['amount' => '400.00', 'paid_amount' => '100.00', 'period_start' => '2026-09-01', 'period_end' => '2026-09-30', 'due_date' => '2026-09-10']);
+        Payment::factory()->for($vendor)->for($bill)->create(['amount' => '250.50']);
+        Payment::factory()->for($vendor)->for($bill)->create(['amount' => '100.00', 'payment_method' => 'E-Wallet']);
+        Payment::factory()->for($vendor)->for($bill)->create(['amount' => '70.00', 'status' => 'Reversed', 'reversed_at' => now()]);
+        Payment::factory()->for($vendor)->create(['amount' => '80.00', 'payment_method' => 'E-Wallet', 'status' => 'Pending Verification', 'submission_bill_id' => $bill->id]);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+        $this->get(route('payments', ['status' => 'Fully paid']))->assertViewHas('cycle', [
+            'month' => 'Oct', 'billed' => '2000.00', 'billCount' => 2,
+            'cash' => '250.50',
+            'digital' => '100.00',
+            'overdue' => '949.50', 'overdueVendors' => 1,
+        ]);
+    }
+
+    public function test_cycle_cards_show_zero_when_nothing_is_billed(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+        $this->get(route('payments'))->assertOk()
+            ->assertViewHas('cycle', fn (array $cycle): bool => $cycle['billed'] === '0.00' && $cycle['cash'] === '0.00' && $cycle['digital'] === '0.00')
+            ->assertDontSee('% collected');
+    }
+
+    public function test_bill_export_follows_the_filters_and_neutralizes_formulas(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        Bill::factory()->create(['vendor_name' => '=SUM(1,2)', 'amount' => '500.00', 'paid_amount' => '200.00']);
+        Bill::factory()->count(11)->create(['vendor_name' => 'Unpaid Vendor']);
+        Bill::factory()->create(['vendor_name' => 'Settled Vendor', 'paid_amount' => '3500.00']);
+
+        $outstanding = $this->get(route('payments.export'))->assertOk()->assertDownload()->streamedContent();
+        $this->assertStringContainsString('"\'=SUM(1,2)"', $outstanding);
+        $this->assertStringContainsString('500.00,200.00,300.00,"Partially paid"', $outstanding);
+        $this->assertSame(11, substr_count($outstanding, 'Unpaid Vendor'));
+        $this->assertStringNotContainsString('Settled Vendor', $outstanding);
+
+        $paid = $this->get(route('payments.export', ['status' => 'Fully paid']))->streamedContent();
+        $this->assertStringContainsString('Settled Vendor', $paid);
+        $this->assertStringNotContainsString('Unpaid Vendor', $paid);
+        $this->get(route('payments.export', ['status' => 'Invalid']))->assertSessionHasErrors('status');
+    }
+
+    public function test_only_admins_can_export_bills(): void
+    {
+        $this->get(route('payments.export'))->assertRedirect(route('login'));
+        foreach (['vendor', 'collector'] as $role) {
+            $this->actingAs(User::factory()->create(['role' => $role]))->get(route('payments.export'))->assertForbidden();
+        }
     }
 }

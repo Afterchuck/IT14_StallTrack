@@ -1,14 +1,8 @@
 <x-layouts.admin title="Payment Methods" active="payments">
-    <nav class="mb-2 text-xs text-slate-500" aria-label="Breadcrumb">
-        <a class="text-slate-500" href="{{ route('payments') }}">Rent Collections</a>
-        <span class="px-1">›</span>
-        <span class="font-semibold text-emerald-700">Payment Methods</span>
-    </nav>
-
     <section class="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div class="page-heading mb-0">
             <h1>Payment Methods</h1>
-            <p>Configure official E-Wallet and Maya receiving accounts, QR codes, and mobile numbers for vendor rent payments.</p>
+            <p>Configure the official E-Wallet receiving account, QR code, and mobile number for vendor rent payments.</p>
         </div>
 
         <div class="flex flex-wrap gap-2">
@@ -40,12 +34,12 @@
                     <header class="mb-4 flex items-start justify-between border-b border-slate-200 pb-4">
                         <div class="flex items-center gap-3">
                             <span class="grid size-10 place-items-center rounded-lg bg-emerald-50 text-lg font-bold text-emerald-700">
-                                {{ $provider === 'E-Wallet' ? '₱' : '▦' }}
+                                ₱
                             </span>
                             <div>
                                 <h2 class="text-lg font-bold text-slate-900">{{ $provider }}</h2>
                                 <p class="text-xs text-slate-500">
-                                    {{ $provider === 'E-Wallet' ? 'Instant e-wallet & QR Ph receiving channel' : 'Maya Business wallet & QR Ph terminal' }}
+                                    Instant e-wallet &amp; QR Ph receiving channel
                                 </p>
                             </div>
                         </div>
@@ -145,16 +139,6 @@
                                     placeholder="Include your Stall No. and Vendor ID in the payment reference note."
                                 >{{ old("channels.{$provider}.instructions", $channel->instructions) }}</textarea>
                             </div>
-
-                            <label class="flex items-center gap-2 text-xs text-slate-600">
-                                <input
-                                    type="radio"
-                                    name="default_channel"
-                                    value="{{ $provider }}"
-                                    @checked(old('default_channel', $channels->first(fn ($item) => $item->is_default)?->provider ?? 'E-Wallet') === $provider)
-                                >
-                                Set as default checkout channel
-                            </label>
                         </div>
                     </div>
                 </article>
@@ -165,15 +149,9 @@
     <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <header class="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
-                <h2 class="text-lg font-bold text-slate-900">Active Vendor Checkout Channels</h2>
-                <p class="text-xs text-slate-500">Preview of enabled receiving accounts shown to vendors when paying rent bills.</p>
+                <h2 class="text-lg font-bold text-slate-900">Active Vendor Checkout Channel</h2>
+                <p class="text-xs text-slate-500">Preview of the enabled receiving account shown to vendors when paying rent bills.</p>
             </div>
-            <span class="text-xs font-semibold text-slate-500">
-                DEFAULT CHANNEL:
-                <strong class="ml-1 text-emerald-700" data-default-preview>
-                    {{ $channels->first(fn ($channel) => $channel->is_default)?->provider ?? 'E-Wallet' }}
-                </strong>
-            </span>
         </header>
 
         <div class="grid gap-3 sm:grid-cols-2">
@@ -186,11 +164,6 @@
                     <div class="min-w-0">
                         <p class="text-sm font-semibold text-slate-800">
                             {{ $provider }}
-                            <span
-                                class="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] text-emerald-800"
-                                @if (!$channel->is_default) hidden @endif
-                                data-default-badge="{{ $provider }}"
-                            >Default</span>
                         </p>
                         <p class="truncate text-xs text-slate-500">
                             <span data-preview-account="{{ $provider }}">{{ $channel->account_name ?: 'Account name' }}</span>

@@ -182,7 +182,7 @@ class RentalBillingController extends Controller
 
     private function billOverlapsPeriod(Bill $bill, Rental $rental, string $start, string $end): bool
     {
-        return ($bill->rental_id === $rental->id || $bill->rental_id === null
+        return ($bill->rental_id === $rental->id || ($bill->rental_id === null && $bill->contract_number === null)
             || ($rental->stall?->stall_number !== null && $bill->stall_number === $rental->stall->stall_number))
             && $bill->vendor_id === $rental->vendor_id
             && $bill->period_start->lte($end)
