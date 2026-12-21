@@ -9,6 +9,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\View\View;
 
+/**
+ * Shows and downloads payment receipts for staff and vendors.
+ */
 class PaymentReceiptController extends Controller
 {
     /**
@@ -62,6 +65,9 @@ class PaymentReceiptController extends Controller
         return redirect()->back();
     }
 
+    /**
+     * Build the receipt as a downloadable SVG image file.
+     */
     private function receiptImage(Payment $payment): Response
     {
         $filename = $payment->hasOfficialReceipt()
@@ -79,6 +85,9 @@ class PaymentReceiptController extends Controller
         );
     }
 
+    /**
+     * Stop with "not found" unless the payment belongs to the signed-in vendor.
+     */
     private function ensureVendorOwnsPayment(Request $request, Payment $payment): void
     {
         abort_unless($payment->vendor_id === Vendor::forUser($request->user())?->id, 404);
@@ -92,6 +101,9 @@ class PaymentReceiptController extends Controller
         abort_unless($payment->hasOfficialReceipt(), 404);
     }
 
+    /**
+     * Load the bill, vendor and recorder details printed on the receipt.
+     */
     private function loadReceiptDetails(Payment $payment): Payment
     {
         return $payment->load(['bill', 'submissionBill', 'vendor', 'recorder']);

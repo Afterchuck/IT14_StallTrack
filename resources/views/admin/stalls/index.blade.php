@@ -1,4 +1,5 @@
 <x-layouts.admin title="Stall Management" active="stalls">
+    {{-- Page heading. --}}
     <section class="page-heading">
         <div class="flex items-start gap-4">
             <div class="size-12 rounded-xl bg-sky-700 flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -11,6 +12,7 @@
         </div>
     </section>
 
+    {{-- Success, error, import and validation messages. --}}
     @if (session('success'))
         <div class="success-alert">{{ session('success') }}</div>
     @endif
@@ -24,6 +26,7 @@
         <div class="form-alert" role="alert">{{ $errors->first() }}</div>
     @endif
 
+    {{-- Summary cards: total, occupied, available and inactive. --}}
     <section class="vendor-summary-grid">
         <article><small>Total stalls</small><strong>{{ $stallCounts->total }}</strong></article>
         <article><small>Occupied</small><strong>{{ $stallCounts->occupied }}</strong></article>
@@ -31,6 +34,7 @@
         <article><small>Inactive</small><strong>{{ $stallCounts->inactive }}</strong></article>
     </section>
 
+    {{-- Search and status filter. --}}
     <form method="GET" class="mt-4 flex flex-wrap items-end gap-3">
         <label class="app-modal-field min-w-56">
             <span>Search stalls</span>
@@ -55,6 +59,7 @@
             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
             + Add Stall
         </button>
+        {{-- Hidden CSV import form, started by the Import button. --}}
         <form id="stallImportForm" method="POST" action="{{ route('stalls.import') }}" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2">
             @csrf
             <button class="vendor-secondary-action inline-flex items-center gap-1.5" type="button" onclick="document.getElementById('stallImportFile').click()">
@@ -67,11 +72,13 @@
         <p class="basis-full text-xs text-slate-500">CSV columns: Market Section, Location/Building, Stall Type, Length, Width, Rate per square meter, Initial Status. Monthly Rate is calculated automatically.</p>
     </div>
 
+    {{-- Stall list. --}}
     <section class="vendor-directory-card mt-5">
         <div class="vendor-directory-scroll">
             <table class="vendor-directory-table">
                 <thead><tr><th>Stall</th><th>Section</th><th>Type</th><th>Vendor</th><th>Monthly rate</th><th>Status</th><th>Actions</th></tr></thead>
                 <tbody>
+                    {{-- One row per stall, with its current tenant if rented. --}}
                     @forelse ($stalls as $stall)
                         @php($rental = $stall->rentals->firstWhere('status', 'Active'))
                         <tr>
@@ -93,6 +100,7 @@
                                     >
                                         <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                                     </button>
+                                    {{-- Delete is only allowed for stalls that have never been rented. --}}
                                     @if ($stall->rentals_count === 0)
                                         <button
                                             type="button"
@@ -112,6 +120,7 @@
                                 </div>
                             </td>
                         </tr>
+                    {{-- Message when no stalls match. --}}
                     @empty
                         <tr><td colspan="7">No stalls have been registered yet.</td></tr>
                     @endforelse
@@ -123,6 +132,7 @@
     <div class="mt-4">{{ $stalls->links() }}</div>
 
     {{-- ADD STALL MODAL --}}
+    {{-- Add stall pop-up, step 1: details, size and rate (the monthly rate is calculated as you type). --}}
     <div id="addStallModal" class="app-modal-overlay hidden">
         <div class="app-modal-panel">
             <div class="app-modal-header">
@@ -225,6 +235,7 @@
     </div>
 
     {{-- CONFIRM STALL POPUP WINDOW --}}
+    {{-- Add stall pop-up, step 2: review and confirm. --}}
     <div id="confirmStallModal" class="app-modal-overlay hidden">
         <div class="app-modal-panel">
             <div class="app-modal-header">
@@ -294,6 +305,7 @@
     </div>
 
     {{-- EDIT STALL MODAL POP-UP WINDOW --}}
+    {{-- Edit stall pop-up; the form address is filled in for the chosen stall. --}}
     <div id="editStallModal" class="app-modal-overlay {{ $errors->any() && old('_form') === 'edit_stall_modal' ? '' : 'hidden' }}" role="dialog" aria-modal="true" aria-labelledby="editStallTitle"
         data-old-stall-id="{{ old('_stall_id') }}"
         data-old-stall-number="{{ old('stall_number') }}"
@@ -412,6 +424,7 @@
         </div>
     </div>
 
+    {{-- Delete confirmation pop-up. --}}
     <div id="deleteStallModal" class="app-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="deleteStallTitle">
         <div class="app-modal-panel max-w-md">
             <div class="app-modal-header">
@@ -446,7 +459,9 @@
         </div>
     </div>
 
+    {{-- Page behaviour for the pop-ups and rate calculator. --}}
     <script>
+        {{-- Open or close a pop-up by its id. --}}
         function openModal(modalId) {
             document.getElementById(modalId)?.classList.remove('hidden');
         }
@@ -459,6 +474,7 @@
             closeModal('deleteStallModal');
         }
 
+        {{-- Delete buttons fill in the stall and open the confirmation. --}}
         document.querySelectorAll('[data-delete-url]').forEach(function (button) {
             button.addEventListener('click', function () {
                 document.getElementById('deleteStallForm').action = button.dataset.deleteUrl;
@@ -467,6 +483,7 @@
             });
         });
 
+        {{-- Clicking outside or pressing Escape closes the pop-ups. --}}
         document.getElementById('deleteStallModal').addEventListener('click', function (event) {
             if (event.target === this) {
                 closeDeleteStallModal();
@@ -479,6 +496,7 @@
             }
         });
 
+        {{-- Fill the edit pop-up with the chosen stall's details; occupied stalls cannot be set to Available. --}}
         function openEditStallModal(stall, vendorName) {
             const form = document.getElementById('editStallForm');
             const modal = document.getElementById('editStallModal');
@@ -506,6 +524,7 @@
             openModal('editStallModal');
         }
 
+        {{-- Monthly rate = length × width × rate per square meter, shown live. --}}
         function updateStallRate(lengthId, widthId, rateId, totalId, areaId) {
             const length = Number(document.getElementById(lengthId).value);
             const width = Number(document.getElementById(widthId).value);
@@ -523,6 +542,7 @@
                 : '';
         }
 
+        {{-- Recalculate as the size or rate changes, and reopen the edit pop-up after a failed save. --}}
         document.addEventListener('DOMContentLoaded', function () {
             [
                 ['stall_length_input', 'stall_width_input', 'stall_rate_per_sqm_input', 'stall_rate_input', 'stall_area_output'],
@@ -545,6 +565,7 @@
             }
         });
 
+        {{-- Check the add form, then show its details in the review step. --}}
         function proceedToStallConfirmation() {
             const form = document.getElementById('addStallForm');
             if (!form.checkValidity()) {
@@ -576,11 +597,13 @@
             openModal('confirmStallModal');
         }
 
+        {{-- Go back from the review step to edit. --}}
         function backToEditStall() {
             closeModal('confirmStallModal');
             openModal('addStallModal');
         }
 
+        {{-- Enable the Confirm button only after the box is ticked. --}}
         function toggleStallSubmitButton() {
             const checked = document.getElementById('cs_agree_checkbox').checked;
             const submitBtn = document.getElementById('cs_submit_btn');
@@ -592,6 +615,7 @@
             }
         }
 
+        {{-- Submit the add form. --}}
         function executeStallSubmit() {
             document.getElementById('addStallForm').submit();
         }

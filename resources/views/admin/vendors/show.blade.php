@@ -1,4 +1,5 @@
 <x-layouts.admin title="Vendor Account" active="vendors">
+    {{-- Page heading with the vendor's name and approval status. --}}
     <section class="page-heading">
         <div>
             <h1>{{ $vendor->name }}</h1>
@@ -7,11 +8,13 @@
         <a class="accent-button" href="{{ route('vendors.edit', $vendor) }}">Edit vendor details</a>
     </section>
 
+    {{-- Error and success messages. --}}
     @if ($errors->any())<div class="form-alert" role="alert">{{ $errors->first() }}</div>@endif
     @if (session('success'))<div class="success-alert">{{ session('success') }}</div>@endif
 
     <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div class="grid content-start gap-6">
+            {{-- Vendor and stall details. --}}
             <section class="dashboard-panel">
                 <div class="panel-title"><div><h2>Vendor &amp; stall details</h2><p>Current official account details.</p></div><span class="vendor-status-pill {{ $vendor->status === 'Active' ? 'active' : 'pending' }}">{{ $vendor->status }}</span></div>
                 <dl class="grid gap-5 text-sm md:grid-cols-2">
@@ -25,12 +28,14 @@
                 </dl>
             </section>
 
+            {{-- This vendor's payments. --}}
             <section class="dashboard-panel">
                 <div class="panel-title"><div><h2>Payment history</h2><p>Payments below are visible in this vendor's Billing &amp; Payment History.</p></div></div>
                 <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>Receipt</th><th>Date</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead><tbody>@forelse($payments as $payment)<tr><td>{{ $payment->receipt_number }}@if ($payment->status === 'Paid')<small class="block"><a href="{{ route('payments.receipt.show', $payment) }}">View receipt</a></small>@endif</td><td>{{ $payment->paid_at->format('M d, Y') }}</td><td>₱{{ number_format((float) $payment->amount, 2) }}</td><td><span class="table-status {{ $payment->status === 'Paid' ? 'upcoming' : 'pending' }}">{{ $payment->status }}</span></td><td>@if ($payment->bill_id)<a href="{{ route('bills.show', $payment->bill_id) }}">View bill</a>@elseif ($payment->status === 'Reversed')<span>Reversed</span>@elseif ($payment->status !== 'Recorded')<span class="text-sm font-semibold text-slate-500">{{ $payment->status }}</span>@else<form method="POST" action="{{ route('vendors.payments.paid', [$vendor, $payment]) }}">@csrf @method('PATCH')<button class="black-button min-h-0 px-3 py-1.5" type="submit">Paid</button></form>@endif</td></tr>@empty<tr><td colspan="5">No payments have been recorded.</td></tr>@endforelse</tbody></table></div>
             </section>
         </div>
 
+        {{-- Side panel: record a payment and delete the account. --}}
         <aside class="grid content-start gap-6">
             <section class="form-panel max-w-none">
                 <h2 class="m-0 text-lg font-semibold">Record payment</h2>
@@ -41,6 +46,7 @@
 
             <section class="rounded-lg border border-rose-200 bg-rose-50 p-5">
                 <h2 class="m-0 text-base font-semibold text-rose-800">Delete vendor account</h2>
+                {{-- Deleting is blocked while the vendor has a stall or any history. --}}
                 @if ($hasLinkedStall)
                     <p class="mt-2 text-sm text-rose-700">This vendor is linked to stall {{ $vendor->stall_number ?: 'through an active rental' }}. Unassign the vendor from the stall before deleting the account.</p>
                     <button class="mt-4 cursor-not-allowed rounded bg-rose-300 px-4 py-2 text-sm font-semibold text-white" type="button" disabled aria-describedby="vendor-delete-disabled">
@@ -62,6 +68,7 @@
         </aside>
     </div>
 
+    {{-- Delete confirmation pop-up, only when deleting is allowed. --}}
     @unless ($hasLinkedStall || $hasDeletionHistory)
         <div id="deleteVendorModal" class="app-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="deleteVendorTitle">
             <div class="app-modal-panel max-w-md">

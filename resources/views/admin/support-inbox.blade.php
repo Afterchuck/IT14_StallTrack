@@ -1,9 +1,11 @@
 <x-layouts.admin title="Notifications" active="notifications">
     <div class="grid gap-6">
         <h1 class="text-2xl font-bold">Notifications &amp; support</h1>
+        {{-- Success message, such as after clearing notifications. --}}
         @if (session('success'))
             <p role="status" class="rounded-md bg-emerald-50 p-4 text-emerald-800">{{ session('success') }}</p>
         @endif
+        {{-- Admin notifications: new payments to review and support messages. --}}
         <section class="rounded-md border border-slate-200 bg-white p-5">
             <h2 class="text-lg font-bold">Your notifications</h2>
             @forelse ($notifications as $notification)
@@ -12,6 +14,7 @@
                         <h3 class="font-semibold">{{ $notification->data['title'] }}</h3>
                         <span class="text-xs text-emerald-700">{{ $notification->read_at ? 'Read' : 'Unread' }}</span>
                     </div>
+                    {{-- Payment notices show the vendor, stall and reference; support notices show the subject. --}}
                     @if (($notification->data['kind'] ?? null) === 'vendor_payment_submitted')
                         <p class="mt-2 break-words text-sm">
                             {{ $notification->data['vendor_name'] }} submitted {{ $notification->data['payment_method'] }} payment of PHP {{ number_format((float) $notification->data['amount'], 2) }}.
@@ -21,6 +24,7 @@
                     @else
                         <p class="mt-2 break-words text-sm">{{ $notification->data['vendor_name'] }}: {{ $notification->data['subject'] }}</p>
                     @endif
+                    {{-- Open button: marks it read and goes to the related page. --}}
                     <form method="POST" action="{{ route('admin.notifications.read', $notification->id) }}" class="mt-3">
                         @csrf
                         <button type="submit" class="rounded-md bg-[#087e69] px-4 py-2 text-sm font-semibold text-white">{{ ($notification->data['kind'] ?? null) === 'vendor_payment_submitted' ? 'Review payment' : 'Open request' }}{{ $notification->read_at ? '' : ' & mark as read' }}</button>
@@ -31,6 +35,7 @@
             @endforelse
             {{ $notifications->withQueryString()->links() }}
         </section>
+        {{-- Every support request, including ones sent before notifications existed. --}}
         <section class="rounded-md border border-slate-200 bg-white p-5">
             <h2 class="text-lg font-bold">All support requests</h2>
             <p class="mt-1 text-sm text-slate-500">Includes requests submitted before notifications were enabled.</p>

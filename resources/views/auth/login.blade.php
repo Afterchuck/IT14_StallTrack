@@ -1,5 +1,6 @@
 <x-layouts.auth title="Sign in">
     <main class="grid min-h-[min(720px,calc(100vh-48px))] w-full max-w-[1120px] grid-cols-1 overflow-hidden rounded-2xl border border-[#dce8e2] bg-white shadow-[0_24px_80px_rgba(13,49,36,.12)] md:grid-cols-2">
+        {{-- Left panel with the brand and tagline (hidden on small screens). --}}
         <section class="relative hidden overflow-hidden bg-[#073b2d] px-10 py-11 text-white md:flex md:flex-col md:justify-between lg:px-14 lg:py-14">
             <div class="relative z-10 flex items-center gap-3">
                 <span class="grid size-11 place-items-center rounded-xl bg-[#0b8a62] shadow-lg shadow-black/10" aria-hidden="true">
@@ -39,6 +40,7 @@
             <div class="pointer-events-none absolute top-28 -right-12 h-44 w-44 rounded-full bg-emerald-300/10 blur-3xl"></div>
         </section>
 
+        {{-- Right panel with the sign-in form. --}}
         <section class="flex items-center justify-center px-6 py-10 sm:px-10 md:px-12 lg:px-16">
             <div class="w-full max-w-[390px]">
                 <div class="mb-10 flex items-center gap-3 md:hidden">
@@ -55,15 +57,18 @@
                 </div>
 
                 <p class="text-xs font-bold uppercase tracking-[.16em] text-[#087b59]">Welcome back</p>
+                {{-- Heading. --}}
                 <h1 class="mt-2 text-3xl font-semibold tracking-[-.04em] text-[#172b24] sm:text-[34px]">Sign in to your account</h1>
                 <p class="mt-2 text-sm leading-6 text-[#718078]">Enter your market account details to continue.</p>
 
+                {{-- Status message, such as after registering or resetting a password. --}}
                 @if (session('status'))
                     <div class="mt-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
                         {{ session('status') }}
                     </div>
                 @endif
 
+                {{-- Error message, if any. --}}
                 @if ($errors->any())
                     <div class="mt-6 flex gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
                         <svg class="mt-0.5 size-4 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
@@ -74,6 +79,7 @@
                 @endif
 
                 <p class="mt-6 text-sm text-[#718078]">Imported vendor? Enter the email provided by market administration and leave the password blank to set up your account.</p>
+                {{-- Sign-in form; imported vendors can leave the password blank to set one up. --}}
                 <form method="POST" action="{{ route('login.store') }}" class="mt-5 grid gap-5">
                     @csrf
                     <div class="grid gap-2">
@@ -112,6 +118,7 @@
 
                 <p class="mt-7 text-center text-sm text-[#718078]">
                     New to StallTrack?
+                    {{-- Link to registration when it is switched on. --}}
                     @if (config('security.registration_enabled'))
                         <a href="{{ route('register') }}" class="ml-1 font-semibold text-[#087b59] underline decoration-[#087b59]/30 underline-offset-4 hover:decoration-[#087b59]">Create an account</a>
                     @else

@@ -1,13 +1,16 @@
 <x-layouts.admin title="Announcements" active="announcements">
+    {{-- Page heading. --}}
     <section class="page-heading">
         <h1>Announcements</h1>
         <p>Share market news and reminders on every vendor's dashboard.</p>
     </section>
 
+    {{-- Success message. --}}
     @if (session('success'))
         <div class="success-alert" role="status">{{ session('success') }}</div>
     @endif
 
+    {{-- Search filters and the new or edit announcement form. --}}
     <section class="form-panel w-full max-w-none">
         <form method="GET" action="{{ route('announcements') }}" class="mb-5 flex flex-wrap items-end gap-3">
             <label class="field min-w-[220px] flex-1">Search announcements<input type="search" name="search" maxlength="100" value="{{ request('search') }}" placeholder="Title or message"></label>
@@ -16,11 +19,13 @@
             <button type="submit" class="app-btn-primary">Filter</button><a href="{{ route('announcements') }}">Reset</a>
         </form>
         <h2 class="text-lg font-bold text-slate-900">{{ $announcement->exists ? 'Edit announcement' : 'New announcement' }}</h2>
+        {{-- Validation errors. --}}
         @if ($errors->any())
             <div class="form-alert" role="alert">
                 <ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
             </div>
         @endif
+        {{-- Announcement form: title, message, publish and expiry dates, and pinning. --}}
         <form class="portal-form lg:grid-cols-2" method="POST" action="{{ $announcement->exists ? route('announcements.update', $announcement) : route('announcements.store') }}">
             @csrf
             @if ($announcement->exists) @method('PUT') @endif
@@ -54,6 +59,7 @@
         </form>
     </section>
 
+    {{-- List of announcements with Edit and Unpublish actions. --}}
     <section class="vendor-directory-card mt-5">
         <div class="vendor-directory-scroll">
             <table class="vendor-directory-table">
@@ -84,5 +90,6 @@
             </table>
         </div>
     </section>
+    {{-- Page links. --}}
     <div class="mt-4">{{ $announcements->links() }}</div>
 </x-layouts.admin>

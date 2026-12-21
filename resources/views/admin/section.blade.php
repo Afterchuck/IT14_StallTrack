@@ -1,4 +1,5 @@
 <x-layouts.admin :title="$title" :active="$active">
+    {{-- Generic placeholder page for admin sections: title, description and a link back to the dashboard. --}}
     <section class="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
         <div class="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-5">
             <div>
@@ -19,6 +20,7 @@
             </a>
         </div>
 
+        {{-- Workspace card. --}}
         <div class="grid min-h-72 place-items-center py-10 text-center">
             <div>
                 <div class="mx-auto mb-4 grid size-14 place-items-center rounded-full bg-emerald-50 text-2xl text-[#087e69]">

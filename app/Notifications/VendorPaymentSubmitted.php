@@ -5,6 +5,9 @@ namespace App\Notifications;
 use App\Models\Payment;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Tells admins that a vendor submitted a payment to review.
+ */
 class VendorPaymentSubmitted extends Notification
 {
     public function __construct(public Payment $payment) {}

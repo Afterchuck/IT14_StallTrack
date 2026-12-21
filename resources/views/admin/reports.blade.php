@@ -1,4 +1,5 @@
 <x-layouts.admin title="Reports" active="reports">
+    {{-- Page heading with the timeframe buttons. --}}
     <section class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div class="page-heading mb-0">
             <h1>Reports</h1>
@@ -11,7 +12,9 @@
         </div>
     </section>
 
+    {{-- Validation error. --}}
     @if ($errors->any())<div class="form-alert mb-4" role="alert">{{ $errors->first() }}</div>@endif
+    {{-- Filters: market section and date range. --}}
     <form method="GET" action="{{ route('reports') }}" class="mb-5 grid gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-2 xl:grid-cols-5">
         <label class="field">Section<select name="section"><option value="">All sections</option>@foreach ($sections as $section)<option value="{{ $section }}" @selected(request('section') === $section)>{{ $section }}</option>@endforeach</select></label>
         <label class="field">From<input type="date" name="from" value="{{ request('from') }}"></label>
@@ -24,6 +27,7 @@
         <p class="m-0 text-xs text-slate-500 md:col-span-2 xl:col-span-5">Timeframe buttons update collection totals and the chart instantly. Click Filter reports to apply dates to activity too. Section filters current stall/vendor statistics and balances.</p>
     </form>
 
+    {{-- Summary cards: vendors, active vendors, occupancy and paid income. --}}
     <section class="vendor-summary-grid mb-5" aria-label="Report summary">
         <article><small>Total vendors</small><strong>{{ $vendorCounts['total'] }}</strong><span class="mt-2 block text-xs text-slate-500">{{ $vendorCounts['active'] }} active</span></article>
         <article><small>Active vendors</small><strong>{{ $vendorCounts['active'] }}</strong><span class="mt-2 block text-xs text-slate-500">{{ $vendorCounts['pending'] }} pending review</span></article>
@@ -31,6 +35,7 @@
         <article><small>Paid income</small><strong>₱{{ number_format((float) $paidIncome, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Selected date range</span></article>
     </section>
 
+    {{-- Collections chart, drawn by resources/js/app.js from the daily totals. --}}
     <section class="vendor-directory-card mb-5 p-5 sm:p-6">
         <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
             <h2 class="m-0 text-lg font-bold text-slate-900" data-report-chart-title>Paid income by month</h2>
@@ -40,6 +45,7 @@
         <p class="m-0 hidden py-12 text-center text-sm text-slate-500" data-report-empty>No paid income has been recorded for this timeframe.</p>
     </section>
 
+    {{-- Occupancy for each market section. --}}
     <section class="vendor-directory-card mb-5">
         <header class="px-5 py-5 sm:px-6"><h2 class="m-0 text-lg font-bold text-slate-900">Occupancy by market section</h2></header>
         <div class="vendor-directory-scroll">
@@ -60,6 +66,7 @@
         </div>
     </section>
 
+    {{-- Collections split into cash, digital and other. --}}
     <section class="vendor-summary-grid mb-5" aria-label="Collection breakdown">
         <article><small>Total collected</small><strong data-collection-total>?{{ number_format((float) $paidIncome, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Confirmed payments in selected period</span></article>
         <article><small>Cash on hand</small><strong class="text-emerald-700" data-collection-cash>?{{ number_format((float) $cashCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Payments recorded as cash</span></article>
@@ -67,6 +74,7 @@
         <article><small>Other / unclassified</small><strong data-collection-other>?{{ number_format((float) $otherCollected, 2) }}</strong><span class="mt-2 block text-xs text-slate-500">Methods not categorized above</span></article>
     </section>
 
+    {{-- Recent staff activity log. --}}
     <section class="vendor-directory-card">
         <header class="px-5 py-5 sm:px-6"><h2 class="m-0 text-lg font-bold text-slate-900">Recent activity</h2></header>
         <div class="vendor-directory-scroll">

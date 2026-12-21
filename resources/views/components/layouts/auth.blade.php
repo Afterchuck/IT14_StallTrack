@@ -14,8 +14,10 @@
     'flex items-center justify-center bg-[#edf3ef] px-4 py-6 sm:px-6 sm:py-8' => ($title ?? '') !== 'Create an account',
     'block bg-white p-0' => ($title ?? '') === 'Create an account',
 ])>
+    {{-- Page content (login, registration, password pages). --}}
     {{ $slot }}
 
+    {{-- Footer. --}}
     <footer class="fixed right-3 bottom-2 text-[10px] text-slate-400">
         Version {{ config('app.commit') }}
     </footer>

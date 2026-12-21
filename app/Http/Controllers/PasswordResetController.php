@@ -17,6 +17,9 @@ use Illuminate\View\View;
  */
 class PasswordResetController extends Controller
 {
+    /**
+     * Show the "forgot password" form.
+     */
     public function showLinkRequestForm(): View
     {
         return view('auth.passwords.email');
@@ -27,6 +30,7 @@ class PasswordResetController extends Controller
      */
     public function sendResetLinkEmail(Request $request): RedirectResponse
     {
+        // Check that a valid email was entered.
         $request->validate(['email' => ['required', 'email', 'max:255']]);
 
         Password::sendResetLink($request->only('email'));
@@ -34,6 +38,9 @@ class PasswordResetController extends Controller
         return back()->with('status', 'If an account exists for that email, a password reset link has been sent.');
     }
 
+    /**
+     * Show the "choose a new password" form opened from the email link.
+     */
     public function showResetForm(Request $request, string $token): View
     {
         return view('auth.passwords.reset', [
@@ -47,6 +54,7 @@ class PasswordResetController extends Controller
      */
     public function reset(Request $request): RedirectResponse
     {
+        // Require the link token, the email and a strong new password (at least 12 characters, at most 72 bytes).
         $validated = $request->validate([
             'token' => ['required', 'string'],
             'email' => ['required', 'email', 'max:255'],
@@ -57,6 +65,7 @@ class PasswordResetController extends Controller
             }],
         ]);
 
+        // If the token is valid, save the new hashed password and sign out other sessions.
         $status = Password::reset(
             $validated,
             function (User $user, string $password): void {
@@ -69,6 +78,7 @@ class PasswordResetController extends Controller
             },
         );
 
+        // Success goes to login; a bad or expired link shows an error.
         if ($status === Password::PasswordReset) {
             return redirect()->route('login')->with('status', 'Your password has been reset. You can now sign in with your new password.');
         }

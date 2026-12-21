@@ -1,13 +1,16 @@
 <x-layouts.auth title="Set up your password">
     <main class="w-full max-w-[460px] rounded-2xl border border-[#dce8e2] bg-white px-6 py-9 shadow-[0_24px_80px_rgba(13,49,36,.12)] sm:px-10">
+        {{-- Heading showing which account is being set up. --}}
         <p class="mt-2 text-xs font-bold uppercase tracking-[.16em] text-[#087b59]">Vendor account setup</p>
         <h1 class="mt-2 text-3xl font-semibold tracking-[-.04em] text-[#172b24]">Create your password</h1>
         <p class="mt-2 text-sm leading-6 text-[#718078]">Set a password for <strong>{{ $email }}</strong> to finish setting up your StallTrack account.</p>
 
+        {{-- Error message, if any. --}}
         @if ($errors->any())
             <div class="mt-6 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">{{ $errors->first() }}</div>
         @endif
 
+        {{-- New password form. --}}
         <form method="POST" action="{{ route('vendor.password.setup.store') }}" class="mt-7 grid gap-5">
             @csrf
             <label class="grid gap-2 text-sm font-semibold text-[#34463d]" for="password">New password

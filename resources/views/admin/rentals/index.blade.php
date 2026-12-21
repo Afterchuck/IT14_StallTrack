@@ -1,4 +1,5 @@
 <x-layouts.admin title="Rental Management" active="rentals">
+    {{-- Page heading. --}}
     <section class="page-heading">
         <div class="flex items-start gap-4">
             <div class="size-12 rounded-xl bg-emerald-800 flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -11,6 +12,7 @@
         </div>
     </section>
 
+    {{-- Success, error and validation messages. --}}
     @if (session('success'))
         <div class="success-alert">{{ session('success') }}</div>
     @endif
@@ -21,6 +23,7 @@
         <div class="form-alert" role="alert">{{ $errors->first() }}</div>
     @endif
 
+    {{-- Summary cards: total, active, expiring soon and expired. --}}
     <section class="vendor-summary-grid">
         <article><small>Total contracts</small><strong>{{ $rentalCounts->total }}</strong></article>
         <article><small>Active contracts</small><strong>{{ $rentalCounts->active }}</strong></article>
@@ -28,6 +31,7 @@
         <article><small>Expired</small><strong>{{ $rentalCounts->expired }}</strong></article>
     </section>
 
+    {{-- Search and status filter. --}}
     <form method="GET" class="mt-4 flex flex-wrap items-end gap-3">
         <label class="app-modal-field min-w-56">
             <span>Search contracts</span>
@@ -53,12 +57,15 @@
         </button>
     </div>
 
+    {{-- Contract list. --}}
     <section class="vendor-directory-card mt-5">
         <div class="vendor-directory-scroll">
             <table class="vendor-directory-table">
                 <thead><tr><th>Rental</th><th>Vendor</th><th>Stall</th><th>Rental dates</th><th>Monthly rent</th><th>Status</th><th>Actions</th></tr></thead>
                 <tbody>
+                    {{-- One row per contract. --}}
                     @forelse ($rentals as $rental)
+                        {{-- Work out whether the contract ends soon, for the status label. --}}
                         @php
                             $isExpiringSoon = $rental->status === 'Active' && $rental->end_date && $rental->end_date->isBetween(today(), today()->addDays(30));
                         @endphp
@@ -97,6 +104,7 @@
                                         onclick='openEditRentalModal(@json($rental))'>
                                         <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
                                     </button>
+                                    {{-- Active contracts can be ended (the vendor leaves the stall). --}}
                                     @if ($rental->status === 'Active')
                                         <button type="button" class="app-btn-cancel text-xs"
                                             data-end-rental-url="{{ route('rentals.end', $rental) }}"
@@ -105,6 +113,7 @@
                                             aria-label="End rental for {{ $rental->vendor->name }}"
                                             title="End rental and release stall">End Rental</button>
                                     @endif
+                                    {{-- Delete is allowed only without bills, or for terminated contracts. --}}
                                     @if ($rental->bills_count === 0 || $rental->status === 'Terminated')
                                         <button type="button"
                                             class="inline-flex size-8 items-center justify-center rounded border border-rose-200 bg-white text-rose-700 transition hover:bg-rose-50"
@@ -123,6 +132,7 @@
                                 </div>
                             </td>
                         </tr>
+                    {{-- Message when no contracts match. --}}
                     @empty
                         <tr><td colspan="7">No rental contracts have been registered yet.</td></tr>
                     @endforelse
@@ -134,6 +144,7 @@
     <div class="mt-4">{{ $rentals->links() }}</div>
 
     {{-- MODAL: CREATE RENTAL CONTRACT POP-UP WINDOW --}}
+    {{-- Add rental pop-up, step 1: vendor, available stall, rate, status and first due date. --}}
     <div id="addRentalModal" class="app-modal-overlay {{ $errors->any() && old('_form', 'add_rental') === 'add_rental' ? '' : 'hidden' }}" role="dialog" aria-modal="true" aria-label="Create Rental Contract">
         <div class="app-modal-panel">
             <div class="app-modal-header">
@@ -164,6 +175,7 @@
                             </ul>
                         </div>
                     @endif
+                    {{-- Explain why the form cannot be used when there are no available stalls or vendors. --}}
                     @if ($availableStalls->isEmpty())
                         <div class="app-modal-banner" role="status">
                             <p>No stalls are available for a new rental. Register a stall or review existing assignments first.</p>
@@ -268,6 +280,7 @@
     </div>
 
     {{-- CONFIRM RENTAL CONTRACT POPUP WINDOW --}}
+    {{-- Add rental pop-up, step 2: review, optionally send the first bill, and confirm. --}}
     <div id="confirmRentalModal" class="app-modal-overlay hidden">
         <div class="app-modal-panel">
             <div class="app-modal-header">
@@ -346,6 +359,7 @@
         </div>
     </div>
 
+    {{-- Edit rental pop-up; the form address is filled in for the chosen contract. --}}
     <div id="editRentalModal" class="app-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="editRentalTitle"
         data-old-rental-id="{{ old('_rental_id') }}"
         data-old-vendor-id="{{ old('vendor_id') }}"
@@ -426,6 +440,7 @@
         </div>
     </div>
 
+    {{-- End rental confirmation pop-up. --}}
     <div id="endRentalModal" class="app-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="endRentalTitle">
         <div class="app-modal-panel max-w-md">
             <div class="app-modal-header">
@@ -448,6 +463,7 @@
         </div>
     </div>
 
+    {{-- Delete rental confirmation pop-up. --}}
     <div id="deleteRentalModal" class="app-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="deleteRentalTitle">
         <div class="app-modal-panel max-w-md">
             <div class="app-modal-header">
@@ -481,7 +497,9 @@
         </div>
     </div>
 
+    {{-- Page behaviour for the rental pop-ups. --}}
     <script>
+        {{-- Open or close a pop-up by its id. --}}
         function openModal(modalId) {
             document.getElementById(modalId)?.classList.remove('hidden');
         }
@@ -490,6 +508,7 @@
             document.getElementById(modalId)?.classList.add('hidden');
         }
 
+        {{-- Fill the edit pop-up with the chosen contract's details. --}}
         function openEditRentalModal(rental) {
             const form = document.getElementById('editRentalForm');
             const modal = document.getElementById('editRentalModal');
@@ -508,6 +527,7 @@
             openModal('editRentalModal');
         }
 
+        {{-- Use the chosen stall's monthly rate as the rent in the edit pop-up. --}}
         function updateEditRentalRate() {
             const stallSelect = document.getElementById('edit_rental_stall_id');
             const rentInput = document.getElementById('edit_rental_rent_amount');
@@ -516,6 +536,7 @@
             rentInput.value = selectedStall?.dataset.rate ? parseFloat(selectedStall.dataset.rate).toFixed(2) : '';
         }
 
+        {{-- Fill in the rent and deposit estimate as stalls are chosen, reopen the edit pop-up after a failed save, and wire up the End and Delete buttons. --}}
         document.addEventListener('DOMContentLoaded', function () {
             const stallSelect = document.getElementById('rental_stall_select');
             const rentInput = document.getElementById('rental_rent_amount');
@@ -570,6 +591,7 @@
             });
         });
 
+        {{-- Check the add form, then show its details in the review step. --}}
         function proceedToRentalConfirmation() {
             const form = document.getElementById('addRentalForm');
             if (!form.checkValidity()) {
@@ -632,11 +654,13 @@
             openModal('confirmRentalModal');
         }
 
+        {{-- Go back from the review step to edit. --}}
         function backToEditRental() {
             closeModal('confirmRentalModal');
             openModal('addRentalModal');
         }
 
+        {{-- Enable the Confirm button only after the box is ticked. --}}
         function toggleRentalSubmitButton() {
             const checked = document.getElementById('cr_agree_checkbox').checked;
             const submitBtn = document.getElementById('cr_submit_btn');
@@ -648,11 +672,13 @@
             }
         }
 
+        {{-- Show or hide the first-bill notice. --}}
         function toggleInitialBillNotification() {
             const checkbox = document.getElementById('cr_send_initial_bill_checkbox');
             document.getElementById('rental_send_initial_bill').value = checkbox.checked && !checkbox.disabled ? '1' : '0';
         }
 
+        {{-- Submit the add form. --}}
         function executeRentalSubmit() {
             if (!document.getElementById('cr_agree_checkbox').checked) {
                 return;

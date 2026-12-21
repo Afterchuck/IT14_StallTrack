@@ -10,12 +10,19 @@ use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
+/**
+ * A payment for a bill: cash or e-wallet, from submission through approval, rejection or reversal.
+ */
 class Payment extends Model
 {
     use HasFactory;
 
+    /**
+     * Model events for payments.
+     */
     protected static function booted(): void
     {
+        // Give every new payment a receipt number and a StallTrack reference.
         static::creating(function (Payment $payment): void {
             if (blank($payment->receipt_number)) {
                 $payment->receipt_number = 'RCT-'.Str::ulid();
@@ -25,6 +32,7 @@ class Payment extends Model
             }
         });
 
+        // Record when a payment became approved, if not already set.
         static::saving(function (Payment $payment): void {
             if ($payment->status === self::STATUS_APPROVED && $payment->confirmed_at === null) {
                 $payment->confirmed_at = now();
@@ -32,6 +40,7 @@ class Payment extends Model
         });
     }
 
+    // Columns filled when a payment is submitted, reviewed, confirmed or reversed.
     protected $fillable = [
         'vendor_id', 'vendor_name', 'amount', 'amount_received', 'change_amount', 'remaining_balance', 'paid_at', 'receipt_number', 'status',
         'bill_id', 'submission_bill_id', 'payment_method', 'reference_number', 'account_name', 'account_number', 'proof_path', 'notes',
@@ -39,6 +48,7 @@ class Payment extends Model
         'reviewed_by', 'reviewed_at', 'rejection_reason', 'confirmed_at', 'receipt_viewed_at',
     ];
 
+    // Payment status names shared across the system.
     public const STATUS_PENDING_VERIFICATION = 'Pending Verification';
 
     /**
@@ -49,6 +59,7 @@ class Payment extends Model
 
     public const STATUS_REJECTED = 'Rejected';
 
+    // Read money as two-decimal amounts and review times as dates.
     protected function casts(): array
     {
         return [
@@ -80,6 +91,7 @@ class Payment extends Model
         return $reference;
     }
 
+    // Only approved or confirmed payments get an official receipt.
     public function hasOfficialReceipt(): bool
     {
         return $this->status === self::STATUS_APPROVED;
@@ -119,15 +131,18 @@ class Payment extends Model
      */
     public function billSummary(): ?array
     {
+        // Use the bill the payment was applied to, or the bill it was submitted for.
         $bill = $this->bill ?? $this->submissionBill;
         if (! $bill) {
             return null;
         }
 
+        // Add up the approved payments on this bill.
         $approvedPayments = self::query()
             ->where('bill_id', $bill->id)
             ->where('status', self::STATUS_APPROVED);
 
+        // For an official receipt, count only payments confirmed up to this one so older receipts stay accurate.
         $countsThisPayment = $this->hasOfficialReceipt() && (int) $this->bill_id === $bill->id;
         if ($countsThisPayment) {
             $approvedPayments->where(fn (Builder $earlier) => $this->confirmed_at === null
@@ -140,6 +155,7 @@ class Payment extends Model
         $paidToDateCents = $approvedPayments->pluck('amount')->sum(fn (string $amount): int => Bill::cents($amount));
         $remainingCents = max(0, Bill::cents($bill->amount) - $paidToDateCents);
 
+        // Values printed on the receipt.
         return [
             'bill_total' => Bill::decimal(Bill::cents($bill->amount)),
             'this_payment' => Bill::decimal(Bill::cents($this->amount)),
@@ -158,6 +174,7 @@ class Payment extends Model
      */
     public function receiptStatusLabel(): string
     {
+        // An approved payment shows how the bill stands; a pending one shows its review stage.
         if ($this->hasOfficialReceipt()) {
             return $this->billSummary()['status'] ?? 'PAID / CONFIRMED';
         }
@@ -169,16 +186,25 @@ class Payment extends Model
         };
     }
 
+    /**
+     * The bill this payment was applied to.
+     */
     public function bill(): BelongsTo
     {
         return $this->belongsTo(Bill::class);
     }
 
+    /**
+     * The bill the vendor chose when submitting, before staff applied it.
+     */
     public function submissionBill(): BelongsTo
     {
         return $this->belongsTo(Bill::class, 'submission_bill_id');
     }
 
+    /**
+     * The staff member who recorded the payment.
+     */
     public function recorder(): BelongsTo
     {
         return $this->belongsTo(User::class, 'recorded_by');
@@ -192,6 +218,9 @@ class Payment extends Model
         return Storage::disk(config('filesystems.payment_proof_disk'));
     }
 
+    /**
+     * The admin who approved or rejected the payment.
+     */
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
@@ -214,11 +243,17 @@ class Payment extends Model
             ->exists();
     }
 
+    /**
+     * The admin who reversed the payment.
+     */
     public function reverser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reversed_by');
     }
 
+    /**
+     * The vendor who made the payment.
+     */
     public function vendor(): BelongsTo
     {
         return $this->belongsTo(Vendor::class);

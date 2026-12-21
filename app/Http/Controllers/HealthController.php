@@ -7,6 +7,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
+/**
+ * Health endpoint (/health) used by the deploy pipeline and uptime checks.
+ */
 class HealthController extends Controller
 {
     /**
@@ -14,6 +17,7 @@ class HealthController extends Controller
      */
     public function __invoke(): JsonResponse
     {
+        // Run the simplest possible query to prove the database connection works.
         try {
             DB::select('select 1');
             $isDatabaseReachable = true;
@@ -22,6 +26,7 @@ class HealthController extends Controller
             $isDatabaseReachable = false;
         }
 
+        // Answer 200 when healthy or 503 when the database is down, and include the deployed commit.
         return response()->json([
             'status' => $isDatabaseReachable ? 'ok' : 'degraded',
             'database' => $isDatabaseReachable ? 'ok' : 'error',

@@ -7,6 +7,9 @@ use App\Models\SupportRequest;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Alerts the other side of a support conversation about a new message.
+ */
 class SupportMessageReceived extends Notification
 {
     use Queueable;

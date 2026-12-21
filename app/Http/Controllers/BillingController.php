@@ -33,7 +33,9 @@ class BillingController extends Controller
     public function index(Request $request, CollectionChart $charts): View
     {
         $this->validateCollectionFilters($request);
+        // Bills that match the page's filters.
         $query = $this->filteredBills($request);
+        // Payments filtered by vendor, search text and payment method, for the chart and receipt list.
         $payments = Payment::query();
         if ($request->filled('vendor_id')) {
             $payments->where('vendor_id', $request->integer('vendor_id'));
@@ -51,13 +53,16 @@ class BillingController extends Controller
                 ? $payments->whereNull('payment_method')
                 : $payments->where('payment_method', $request->input('method'));
         }
+        // Chart data plus the receipts list for the same dates, with optional status and linked/unassigned filters.
         $chart = $charts->build($payments, $request->input('group') ?: 'daily', $request->input('from'), $request->input('to'));
         $receipts = (clone $payments)->whereDate('paid_at', '>=', $chart['from'])->whereDate('paid_at', '<=', $chart['to'])
             ->when($request->filled('receipt_status'), fn ($receipts) => $receipts->where('status', $request->input('receipt_status')))
             ->when($request->input('assignment') === 'linked', fn ($receipts) => $receipts->whereNotNull('bill_id'))
             ->when($request->input('assignment') === 'unassigned', fn ($receipts) => $receipts->whereNull('bill_id'));
+        // Totals of the filtered bills, without sorting.
         $summaryQuery = (clone $query)->reorder();
 
+        // Payments waiting for admin action: pending e-wallet plus cash requests not yet collected.
         $pendingReviewCount = Payment::where('payment_method', '!=', 'Cash')
             ->where('status', Payment::STATUS_PENDING_VERIFICATION)
             ->count()
@@ -66,6 +71,7 @@ class BillingController extends Controller
                 ->whereNotNull('submission_bill_id')
                 ->count();
 
+        // Show the Collections page.
         return view('admin.payments.index', [
             'bills' => $query->paginate(10)->withQueryString(),
             'vendors' => Vendor::orderBy('last_name')->orderBy('first_name')->get(['id', 'first_name', 'last_name', 'stall_number', 'monthly_rent', 'billing_cycle']),
@@ -86,13 +92,16 @@ class BillingController extends Controller
     public function export(Request $request): StreamedResponse
     {
         $this->validateCollectionFilters($request);
+        // Same bills as the page, but all of them, not just one page.
         $bills = $this->filteredBills($request);
 
         return response()->streamDownload(function () use ($bills): void {
+            // Write the CSV straight to the browser, with a BOM so Excel reads accents correctly.
             $stream = fopen('php://output', 'w');
             fwrite($stream, "\xEF\xBB\xBF");
             fputcsv($stream, ['Vendor', 'Stall', 'Contract', 'Period start', 'Period end', 'Due date', 'Amount', 'Paid', 'Balance', 'Status']);
 
+            // One row per bill.
             foreach ($bills->cursor() as $bill) {
                 fputcsv($stream, [
                     $this->csvText($bill->vendor_name),
@@ -112,6 +121,9 @@ class BillingController extends Controller
         }, 'stalltrack-bills-'.today()->toDateString().'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    /**
+     * Check the Collections page filters; the due-date range must run forwards.
+     */
     private function validateCollectionFilters(Request $request): void
     {
         $request->validate([
@@ -140,10 +152,12 @@ class BillingController extends Controller
      */
     private function filteredBills(Request $request): Builder
     {
+        // Start from all bills with their vendors.
         $query = Bill::query()->with('vendor');
         if ($request->filled('vendor_id')) {
             $query->where('vendor_id', $request->integer('vendor_id'));
         }
+        // Search by vendor, stall, contract, email or receipt number, matching the text literally.
         if ($request->filled('q')) {
             $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($request->input('q'))).'%';
             $query->where(fn ($bills) => $bills->whereRaw("vendor_name LIKE ? ESCAPE '!'", [$term])
@@ -189,9 +203,11 @@ class BillingController extends Controller
      */
     private function cycleSummary(): array
     {
+        // Bills whose billing period starts this month.
         $cycleBills = Bill::query()
             ->whereDate('period_start', '>=', today()->startOfMonth())
             ->whereDate('period_start', '<=', today()->endOfMonth());
+        // Total of confirmed payments on this month's bills for the given payment methods.
         $collected = fn (array $methods): int => Bill::cents((string) Payment::query()
             ->whereIn('bill_id', (clone $cycleBills)->select('id'))
             ->where('status', Payment::STATUS_APPROVED)
@@ -200,8 +216,10 @@ class BillingController extends Controller
         $billed = Bill::cents((string) (clone $cycleBills)->sum('amount'));
         $cash = $collected(['Cash']);
         $digital = $collected(['Bank transfer', 'E-Wallet', 'Maya']);
+        // Unpaid bills whose due date has passed, in any month.
         $overdueBills = Bill::query()->outstanding()->whereDate('due_date', '<', today())->get(['vendor_id', 'amount', 'paid_amount']);
 
+        // Figures shown on the four Collections cards.
         return [
             'month' => today()->format('M'),
             'billed' => Bill::decimal($billed),
@@ -233,6 +251,7 @@ class BillingController extends Controller
             'method' => ['nullable', 'in:e-wallet,cash'],
             'status' => ['nullable', 'in:pending,approved,rejected'],
         ]);
+        // Which list to show: e-wallet or cash, and pending, approved or rejected.
         $methodFilter = $filters['method'] ?? 'e-wallet';
         $isCash = $methodFilter === 'cash';
         $statusFilter = $filters['status'] ?? 'pending';
@@ -243,6 +262,7 @@ class BillingController extends Controller
             'rejected' => Payment::STATUS_REJECTED,
         ][$statusFilter];
 
+        // E-wallet submissions and cash requests are looked up differently.
         $eWalletSubmissions = fn (): Builder => Payment::query()
             ->where('payment_method', '!=', 'Cash')
             ->where(fn (Builder $submissions) => $submissions->where('status', Payment::STATUS_PENDING_VERIFICATION)
@@ -254,6 +274,7 @@ class BillingController extends Controller
             ->whereNotNull('submission_bill_id');
         $submissions = $isCash ? $cashSubmissions : $eWalletSubmissions;
 
+        // The selected list, newest first.
         $payments = $submissions()
             ->with(['vendor', 'submissionBill', 'bill', 'reviewer', 'recorder'])
             ->where('status', $storedStatus)
@@ -271,6 +292,7 @@ class BillingController extends Controller
             ->paginate(12)
             ->withQueryString();
 
+        // Number of submissions in each status, for the filter tabs.
         $countByStatus = fn (Builder $query): Collection => $query
             ->selectRaw('status, COUNT(*) as total')
             ->groupBy('status')
@@ -281,6 +303,7 @@ class BillingController extends Controller
             'cash' => $countByStatus($cashSubmissions())['Recorded'] ?? 0,
         ];
 
+        // Show the review page.
         return view('admin.payments.verifications', compact('payments', 'methodFilter', 'statusFilter', 'statusCounts', 'pendingCounts', 'pendingStatus'));
     }
 
@@ -295,16 +318,20 @@ class BillingController extends Controller
             'confirmed.accepted' => 'Confirm that the cash was actually received before recording it.',
         ]);
 
+        // Lock the payment so it is not confirmed twice at the same time.
         $payment = DB::transaction(function () use ($request, $payment): Payment {
             $lockedPayment = Payment::lockForUpdate()->findOrFail($payment->id);
 
+            // Only cash requests still waiting for collection can be confirmed.
             if ($lockedPayment->payment_method !== 'Cash' || $lockedPayment->status !== 'Recorded' || ! $lockedPayment->submission_bill_id) {
                 throw ValidationException::withMessages(['payment' => 'Only cash payment requests that are still awaiting collection can be confirmed here.']);
             }
 
+            // Lock the bill and make sure the amount fits its balance.
             $bill = Bill::where('vendor_id', $lockedPayment->vendor_id)->lockForUpdate()->findOrFail($lockedPayment->submission_bill_id);
             $this->assertAmountFitsBalance($bill, $lockedPayment->amount);
 
+            // Mark the payment paid and apply it to the bill.
             $lockedPayment->update([
                 'status' => Payment::STATUS_APPROVED,
                 'bill_id' => $bill->id,
@@ -314,6 +341,7 @@ class BillingController extends Controller
                 'reviewed_at' => now(),
                 'notes' => 'Cash payment received and confirmed by Market Administration.',
             ]);
+            // Recalculate the bill's paid amount and log the action.
             $bill->syncPaidAmount();
             $this->audit($request, $bill, 'cash_payment_confirmed', 'Confirmed cash payment '.$lockedPayment->receipt_number.' for bill #'.$bill->id, $lockedPayment);
 
@@ -321,6 +349,7 @@ class BillingController extends Controller
         });
 
         $payment->load(['bill', 'vendor']);
+        // Tell the vendor the cash was received.
         $payment->vendor?->notify(new CollectionRecorded($payment, 'Cash'));
 
         return redirect()->route('payments.verifications', ['method' => 'cash'])
@@ -340,9 +369,11 @@ class BillingController extends Controller
 
         $appliedToBill = false;
 
+        // Lock the payment while it is approved.
         DB::transaction(function () use ($request, $payment, &$appliedToBill): void {
             $lockedPayment = Payment::lockForUpdate()->findOrFail($payment->id);
 
+            // Only pending e-wallet submissions with a reference can be approved, and the reference must not already be approved elsewhere.
             if ($lockedPayment->status !== Payment::STATUS_PENDING_VERIFICATION || $lockedPayment->payment_method === 'Cash') {
                 throw ValidationException::withMessages(['payment' => 'Only pending e-wallet submissions can be verified here.']);
             }
@@ -355,6 +386,7 @@ class BillingController extends Controller
                 throw ValidationException::withMessages(['payment' => 'Reference '.$lockedPayment->reference_number.' already belongs to an approved payment. Reject this duplicate submission instead.']);
             }
 
+            // Apply it to the bill the vendor chose, if the amount still fits.
             $bill = null;
             if ($lockedPayment->submission_bill_id) {
                 $bill = Bill::where('vendor_id', $lockedPayment->vendor_id)
@@ -364,6 +396,7 @@ class BillingController extends Controller
                 $appliedToBill = true;
             }
 
+            // Mark it approved and record who approved it.
             $lockedPayment->update([
                 'status' => Payment::STATUS_APPROVED,
                 'bill_id' => $bill?->id,
@@ -371,10 +404,12 @@ class BillingController extends Controller
                 'reviewed_by' => $request->user()->id,
                 'reviewed_at' => now(),
             ]);
+            // Update the bill's balance and tell the vendor.
             $bill?->syncPaidAmount();
             $lockedPayment->load('vendor');
             $lockedPayment->vendor?->notify(new EWalletPaymentVerified($lockedPayment));
 
+            // Log the approval.
             if ($bill) {
                 $this->audit($request, $bill, 'e_wallet_payment_verified', 'Verified and applied e-wallet submission #'.$lockedPayment->id.' to bill #'.$bill->id, $lockedPayment);
             } else {
@@ -403,9 +438,11 @@ class BillingController extends Controller
             'rejection_reason' => ['required', 'string', 'max:1000'],
         ]);
 
+        // Lock the payment while it is rejected.
         $isCash = DB::transaction(function () use ($data, $payment, $request): bool {
             $lockedPayment = Payment::lockForUpdate()->findOrFail($payment->id);
             $isCash = $lockedPayment->payment_method === 'Cash';
+            // Only payments still waiting for review can be rejected.
             $isPending = $isCash
                 ? $lockedPayment->status === 'Recorded' && $lockedPayment->submission_bill_id !== null
                 : $lockedPayment->status === Payment::STATUS_PENDING_VERIFICATION;
@@ -416,6 +453,7 @@ class BillingController extends Controller
 
             $submission = $isCash ? 'cash payment request' : 'e-wallet submission';
 
+            // Mark it rejected with the reason; the bill balance is not touched.
             $lockedPayment->update([
                 'status' => Payment::STATUS_REJECTED,
                 'recorded_by' => $request->user()->id,
@@ -424,6 +462,7 @@ class BillingController extends Controller
                 'rejection_reason' => $data['rejection_reason'],
                 'notes' => 'Rejected '.$submission.': '.$data['rejection_reason'],
             ]);
+            // Tell the vendor why, and log it.
             $lockedPayment->load('vendor');
             $lockedPayment->vendor?->notify(new EWalletPaymentRejected($lockedPayment, $data['rejection_reason']));
 
@@ -439,6 +478,7 @@ class BillingController extends Controller
             return $isCash;
         });
 
+        // Back to the list the admin came from.
         return redirect()->route('payments.verifications', $isCash ? ['method' => 'cash'] : [])
             ->with('success', ($isCash ? 'Cash payment request' : 'E-wallet submission').' rejected and the vendor was notified.');
     }
@@ -448,6 +488,7 @@ class BillingController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
+        // Check the vendor, optional contract, period, due date and amount.
         $data = $request->validate([
             'vendor_id' => ['required', 'integer', 'exists:vendors,id'],
             'rental_id' => ['nullable', 'integer', 'exists:rentals,id'],
@@ -457,20 +498,24 @@ class BillingController extends Controller
             'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
         ]);
 
+        // Lock the vendor and contract while the bill is created.
         $bill = DB::transaction(function () use ($data, $request): Bill {
             $vendor = Vendor::lockForUpdate()->findOrFail($data['vendor_id']);
             $rental = ! empty($data['rental_id']) ? Rental::with('stall')->lockForUpdate()->findOrFail($data['rental_id']) : null;
+            // The period must fit the chosen contract.
             if ($rental && ($rental->vendor_id !== $vendor->id
                 || $data['period_start'] < $rental->start_date->toDateString()
                 || ($rental->end_date && $data['period_end'] > $rental->end_date->toDateString()))) {
                 throw ValidationException::withMessages(['rental_id' => 'Choose this vendor’s rental and a period within its contract dates.']);
             }
+            // Refuse a bill that overlaps an existing one.
             $overlappingBills = $rental
                 ? Bill::overlappingPeriod($vendor->id, $rental->id, $rental->stall?->stall_number, $data['period_start'], $data['period_end'])
                 : $vendor->bills()->whereDate('period_start', '<=', $data['period_end'])->whereDate('period_end', '>=', $data['period_start']);
             if ($overlappingBills->exists()) {
                 throw ValidationException::withMessages(['period_start' => 'A bill already covers part or all of this period. Open that bill to record another payment.']);
             }
+            // Create the bill and log it.
             $bill = Bill::create([
                 ...$data, 'vendor_name' => $vendor->name, 'stall_number' => $rental?->stall->stall_number ?? $vendor->stall_number,
                 'contract_number' => $rental?->contract_number,
@@ -481,6 +526,7 @@ class BillingController extends Controller
             return $bill;
         });
 
+        // Open the new bill.
         return redirect()->route('bills.show', $bill)->with('success', 'Bill created. Record the amount actually received, or apply an existing receipt.');
     }
 
@@ -489,6 +535,7 @@ class BillingController extends Controller
      */
     public function show(Bill $bill): View
     {
+        // Show the bill with its payments and receipts that could be applied to it.
         return view('admin.payments.bill', [
             'bill' => $bill->load(['vendor', 'payments.recorder', 'payments.reverser']),
             'legacyPayments' => Payment::where('vendor_id', $bill->vendor_id)->whereNull('bill_id')
@@ -501,6 +548,7 @@ class BillingController extends Controller
      */
     public function record(Request $request, Bill $bill): RedirectResponse
     {
+        // Admin records a cash payment received at the office.
         $data = $request->validate([
             'amount' => ['required', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
@@ -509,6 +557,7 @@ class BillingController extends Controller
             'confirmed' => ['accepted'],
         ]);
 
+        // Lock the bill, check the amount fits, create the payment and update the balance.
         try {
             $payment = DB::transaction(function () use ($request, $data, $bill): Payment {
                 $lockedBill = Bill::lockForUpdate()->findOrFail($bill->id);
@@ -527,11 +576,13 @@ class BillingController extends Controller
                 return $payment;
             });
         } catch (UniqueConstraintViolationException) {
+            // Very rare clash of receipt numbers: ask the admin to try again.
             throw ValidationException::withMessages(['payment' => 'A unique receipt could not be issued. Please try recording the payment again.']);
         }
 
         $this->notifyVendorOfPayment($payment);
 
+        // Tell the vendor and return to the bill.
         return redirect()->route('bills.show', $bill)->with('success', 'Payment confirmed. Receipt '.$payment->receipt_number.' was generated automatically. The remaining balance has been updated.');
     }
 
@@ -541,16 +592,20 @@ class BillingController extends Controller
     public function allocate(Request $request, Bill $bill): RedirectResponse
     {
         $data = $request->validate(['payment_id' => ['required', 'integer'], 'confirmed' => ['accepted']]);
+        // Lock the bill and the receipt being applied.
         $payment = DB::transaction(function () use ($data, $bill, $request): Payment {
             $lockedBill = Bill::lockForUpdate()->findOrFail($bill->id);
             $payment = Payment::where('vendor_id', $lockedBill->vendor_id)->lockForUpdate()->findOrFail($data['payment_id']);
+            // Only an unassigned confirmed or recorded receipt can be applied.
             if ($payment->bill_id || ! in_array($payment->status, ['Paid', 'Recorded'], true)) {
                 throw ValidationException::withMessages(['payment_id' => 'This receipt is already assigned, or it is not a confirmed or recorded receipt.']);
             }
+            // Vendor payment requests must go through the review queue instead.
             if ($payment->submission_bill_id) {
                 throw ValidationException::withMessages(['payment_id' => 'This is a vendor payment request. Confirm or reject it in Vendor payment review.']);
             }
             $this->assertAmountFitsBalance($lockedBill, $payment->amount);
+            // Apply the receipt and update the balance.
             $payment->update([
                 'bill_id' => $lockedBill->id, 'status' => 'Paid',
                 'recorded_by' => $payment->recorded_by ?? $request->user()->id,
@@ -565,6 +620,9 @@ class BillingController extends Controller
         return redirect()->route('bills.show', $bill)->with('success', 'Existing receipt applied. No duplicate payment was created.');
     }
 
+    /**
+     * Show a vendor's uploaded payment receipt image to the admin.
+     */
     public function showProof(Payment $payment): StreamedResponse
     {
         abort_unless($payment->proof_path && Payment::proofDisk()->exists($payment->proof_path), 404);
@@ -577,7 +635,9 @@ class BillingController extends Controller
      */
     public function reverse(Request $request, Bill $bill, Payment $payment): RedirectResponse
     {
+        // A reason is required.
         $data = $request->validate(['reversal_reason' => ['required', 'string', 'max:1000']]);
+        // Lock the bill and payment, mark it reversed and put the amount back on the balance.
         $reversedPayment = DB::transaction(function () use ($request, $data, $bill, $payment): Payment {
             $lockedBill = Bill::lockForUpdate()->findOrFail($bill->id);
             $lockedPayment = Payment::where('bill_id', $lockedBill->id)->lockForUpdate()->findOrFail($payment->id);
@@ -596,6 +656,7 @@ class BillingController extends Controller
         $reversedPayment->load(['bill', 'vendor']);
         $reversedPayment->vendor?->notify(new PaymentReversed($reversedPayment));
 
+        // Back to the bill.
         return redirect()->route('bills.show', $bill)->with('success', 'Payment reversed. The amount is outstanding again; the receipt remains in history.');
     }
 
@@ -619,6 +680,9 @@ class BillingController extends Controller
         }
     }
 
+    /**
+     * Save an audit log entry for a bill action.
+     */
     private function audit(Request $request, Bill $bill, string $action, string $description, ?Payment $payment = null): void
     {
         ActivityLog::create([

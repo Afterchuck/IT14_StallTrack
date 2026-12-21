@@ -22,6 +22,9 @@ use Illuminate\View\View;
  */
 class CollectorController extends Controller
 {
+    /**
+     * Collector's full notification list, 15 per page.
+     */
     public function notifications(Request $request): View
     {
         return view('Collector.notifications', [
@@ -34,10 +37,12 @@ class CollectorController extends Controller
      */
     public function confirmCollection(Request $request, Vendor $vendor): RedirectResponse
     {
+        // Check the payment method (QR Pay or Cash) and the optional amount.
         $data = $request->validate([
             'payment_method' => ['required', 'in:QR Pay,Cash'],
             'amount' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/', 'numeric', 'min:0.01', 'max:99999999.99'],
         ]);
+        // The oldest cash request from this vendor that is still waiting for collection.
         $pendingCashSubmission = Payment::where('vendor_id', $vendor->id)
             ->where('payment_method', 'Cash')
             ->where('status', 'Recorded')
@@ -45,11 +50,13 @@ class CollectorController extends Controller
             ->oldest('id')
             ->first();
 
+        // A waiting cash request can only be confirmed as Cash.
         if ($pendingCashSubmission && $data['payment_method'] !== 'Cash') {
             throw ValidationException::withMessages([
                 'payment_method' => 'Confirm the vendor cash submission using Cash after the payment has been received.',
             ]);
         }
+        // The cash request's bill must still have money owed.
         if ($pendingCashSubmission) {
             $pendingCashSubmission->load('submissionBill');
 
@@ -60,10 +67,12 @@ class CollectorController extends Controller
             }
         }
 
+        // The vendor must have an active rental.
         $rental = Rental::with('stall')->where('vendor_id', $vendor->id)->active()->latest()->first();
 
         abort_unless($rental !== null, 404);
 
+        // Use the cash request's bill, otherwise the oldest unpaid bill.
         $cashSubmission = $data['payment_method'] === 'Cash' ? $pendingCashSubmission : null;
         $bill = $cashSubmission?->submissionBill;
 
@@ -72,11 +81,13 @@ class CollectorController extends Controller
             $bill = $this->oldestOutstandingBill($vendor);
         }
 
+        // Nothing to collect when no bill is outstanding.
         if ($bill === null) {
             return redirect()->route('collector.vendor', $vendor)
                 ->with('error', 'There is no outstanding bill to collect for this vendor.');
         }
 
+        // Lock the bill and record the payment, all or nothing.
         $payment = DB::transaction(function () use ($data, $request, $bill, $vendor): Payment {
             $lockedBill = Bill::where('vendor_id', $vendor->id)->lockForUpdate()->findOrFail($bill->id);
             $billBalanceCents = Bill::cents($lockedBill->balance);
@@ -85,6 +96,7 @@ class CollectorController extends Controller
                 abort(422, 'This bill has already been paid.');
             }
 
+            // Lock this bill's waiting cash request, if any.
             $cashSubmission = $data['payment_method'] === 'Cash'
                 ? Payment::where('vendor_id', $vendor->id)
                     ->where('submission_bill_id', $lockedBill->id)
@@ -94,6 +106,7 @@ class CollectorController extends Controller
                     ->lockForUpdate()
                     ->first()
                 : null;
+            // The amount cannot exceed the balance, the requested amount or the cash handed over.
             $cashTenderedCents = $cashSubmission
                 ? Bill::cents((string) ($cashSubmission->amount_received ?? $cashSubmission->amount))
                 : $billBalanceCents;
@@ -102,6 +115,7 @@ class CollectorController extends Controller
                 $cashSubmission ? Bill::cents((string) $cashSubmission->amount) : $billBalanceCents,
                 $cashTenderedCents,
             );
+            // With no amount entered, collect the full allowed amount.
             $amountCents = filled($data['amount'] ?? null)
                 ? Bill::cents((string) $data['amount'])
                 : $maximumCollectibleCents;
@@ -118,6 +132,7 @@ class CollectorController extends Controller
                 ]);
             }
 
+            // Cash request: mark it paid, apply it to the bill and save change and remaining balance.
             if ($cashSubmission) {
                 $cashSubmission->update([
                     'bill_id' => $lockedBill->id,
@@ -134,6 +149,7 @@ class CollectorController extends Controller
                 return $cashSubmission;
             }
 
+            // No request: record a new field collection.
             $payment = $lockedBill->payments()->create([
                 'vendor_id' => $lockedBill->vendor_id,
                 'vendor_name' => $lockedBill->vendor_name,
@@ -149,6 +165,7 @@ class CollectorController extends Controller
             return $payment;
         });
 
+        // Notify the vendor and return to the vendor page.
         $payment->load('bill');
         $vendor->notify(new CollectionRecorded($payment, $data['payment_method']));
 
@@ -160,10 +177,12 @@ class CollectorController extends Controller
      */
     public function vendor(Vendor $vendor): View
     {
+        // The vendor must have an active rental.
         $rental = Rental::with('stall')->where('vendor_id', $vendor->id)->active()->latest()->first();
 
         abort_unless($rental !== null, 404);
 
+        // The oldest cash request still waiting for collection.
         $cashSubmission = Payment::with('submissionBill')
             ->where('vendor_id', $vendor->id)
             ->where('payment_method', 'Cash')
@@ -173,10 +192,12 @@ class CollectorController extends Controller
             ->first();
         $bill = $cashSubmission?->submissionBill;
 
+        // Use that request's bill, otherwise the oldest unpaid bill.
         if (! $bill || Bill::cents($bill->balance) <= 0) {
             $cashSubmission = null;
             $bill = $this->oldestOutstandingBill($vendor);
         }
+        // The most the collector may collect right now.
         $maximumCollectionCents = $bill ? Bill::cents((string) $bill->balance) : 0;
         if ($cashSubmission) {
             $maximumCollectionCents = min(
@@ -186,6 +207,7 @@ class CollectorController extends Controller
             );
         }
 
+        // Show the collector's vendor page with the payment QR set by the admin.
         return view('Collector.vendor', [
             'vendor' => $vendor,
             'rental' => $rental,
@@ -213,8 +235,10 @@ class CollectorController extends Controller
      */
     public function dashboard(Request $request): View
     {
+        // Optional search by vendor name or stall number.
         $search = trim((string) $request->input('search', ''));
         $today = today();
+        // Active rentals with each vendor's unpaid bills, ordered by stall.
         $rentals = Rental::with([
             'vendor' => fn ($query) => $query
                 ->withCount('bills')
@@ -231,11 +255,13 @@ class CollectorController extends Controller
             ->orderBy('stall_id')
             ->get();
 
+        // Today's confirmed collections, split into cash and digital.
         $todayPayments = Payment::whereDate('paid_at', $today)->where('status', 'Paid');
         $cashMethods = ['Cash', 'Cash (Handover)', 'Cash (Hand-over)'];
         $cashToday = (clone $todayPayments)->whereIn('payment_method', $cashMethods)->sum('amount');
         $digitalToday = (clone $todayPayments)->whereNotIn('payment_method', $cashMethods)->sum('amount');
 
+        // Show the collector dashboard.
         return view('Collector.dashboard', [
             'rentals' => $rentals,
             'totalVendors' => Vendor::where('approval_status', 'Approved')->count(),

@@ -8,12 +8,14 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="flex min-h-screen flex-col bg-[#f7f9fc] font-[Arial,Helvetica,sans-serif] text-[#192235]">
+    {{-- Top bar: logo, main menu, notifications and account menu. --}}
     <header class="sticky top-0 z-40 flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 bg-[#0d1a31] px-4 py-2 text-white shadow-md md:px-8 xl:flex-nowrap xl:gap-7">
         <a class="flex items-center gap-2.5 text-lg font-bold text-white no-underline" href="{{ route('dashboard') }}">
             <span class="grid size-5 place-items-center rounded bg-[#08b98a] text-[11px]">▥</span>
             <strong>Stall<span class="text-[#08d29c]">Track</span></strong>
         </a>
 
+        {{-- Main menu; the current page is highlighted. --}}
         <nav class="order-3 flex w-full min-w-0 items-center gap-2 overflow-x-auto [&>a]:shrink-0 [&>a]:min-h-11 xl:order-none xl:w-auto" aria-label="Main navigation">
             @foreach (['dashboard' => ['Dashboard', route('dashboard')], 'vendors' => ['Vendors', route('vendors.index')], 'stalls' => ['Stalls', route('stalls')], 'rentals' => ['Rentals', route('rentals')], 'payments' => ['Collections', route('payments')], 'reports' => ['Reports', route('reports')]] as $key => [$label, $url])
                 <a @class(['rounded-md px-4 py-2.5 text-sm font-medium text-slate-300 no-underline transition hover:bg-white/10 hover:text-white', 'bg-[#087e69] text-white' => ($active ?? 'dashboard') === $key]) href="{{ $url }}">
@@ -23,6 +25,7 @@
             <a @class(['rounded-md px-4 py-2.5 text-sm font-medium text-slate-300 no-underline transition hover:bg-white/10 hover:text-white', 'bg-[#087e69] text-white' => ($active ?? '') === 'announcements']) href="{{ route('announcements') }}">Announcements</a>
         </nav>
 
+        {{-- Notifications bell with the latest five and a Clear all button. --}}
         <details class="relative ml-auto" id="admin-notification-menu">
             <summary id="admin-notification-toggle" class="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm text-white hover:bg-white/10" aria-label="Notifications, {{ $unreadSupportCount }} unread">
                 Notifications
@@ -42,6 +45,7 @@
                     </div>
                 </div>
                 <div class="max-h-96 overflow-y-auto">
+                    {{-- Each notification opens its related page. --}}
                     @forelse ($latestAdminNotifications as $notification)
                         <form method="POST" action="{{ route('admin.notifications.read', $notification->id) }}" class="border-b border-slate-100 last:border-b-0">
                             @csrf
@@ -67,6 +71,7 @@
                 <a class="block border-t border-slate-200 px-4 py-3 text-center text-xs font-semibold text-emerald-700 no-underline hover:bg-emerald-50" href="{{ route('admin.notifications') }}">View all notifications</a>
             </section>
         </details>
+        {{-- Account menu with Log out. --}}
         <details class="relative">
             <summary class="flex cursor-pointer list-none items-center gap-2">
                 <div class="min-w-0 max-w-28 text-right sm:max-w-48">
@@ -89,6 +94,7 @@
         </details>
     </header>
 
+    {{-- Page content, with an automatic Back link on sub-pages. --}}
     <main class="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 md:px-8 md:py-8">
         @php
             $currentRouteName = request()->route()?->getName();
@@ -110,9 +116,11 @@
         {{ $slot }}
     </main>
 
+    {{-- Footer. --}}
     <footer class="border-t border-slate-200 bg-white px-4 py-4 text-[10px] text-slate-400 md:px-8">
         Version {{ config('app.commit') }}
     </footer>
+    {{-- Close the open drop-down menus when clicking elsewhere. --}}
     <script>
         document.addEventListener('click', (event) => {
             const menu = document.getElementById('admin-notification-menu');

@@ -16,6 +16,9 @@ use Illuminate\View\View;
  */
 class AdminSupportController extends Controller
 {
+    /**
+     * Admin inbox: support and payment notifications plus all support requests.
+     */
     public function index(Request $request): View
     {
         return view('admin.support-inbox', [
@@ -41,6 +44,7 @@ class AdminSupportController extends Controller
     {
         $notice = $request->user()->notifications()->whereIn('type', [SupportRequestSubmitted::class, SupportMessageReceived::class, VendorPaymentSubmitted::class])->findOrFail($notification);
 
+        // Payment notices open the review queue, filtered to that payment.
         if ($notice->type === VendorPaymentSubmitted::class) {
             $payment = Payment::find($notice->data['payment_id']);
             $notice->markAsRead();
@@ -54,6 +58,7 @@ class AdminSupportController extends Controller
                 : redirect()->route('payments.verifications', ['q' => $payment->reference_number ?: $payment->vendor_name]);
         }
 
+        // Support notices open the conversation.
         $supportRequest = SupportRequest::find($notice->data['support_request_id']);
         $notice->markAsRead();
 
@@ -62,6 +67,9 @@ class AdminSupportController extends Controller
             : redirect()->route('admin.notifications')->with('success', 'This support request is no longer available.');
     }
 
+    /**
+     * One support conversation with all its messages.
+     */
     public function show(SupportRequest $supportRequest): View
     {
         return view('admin.support-request', ['supportRequest' => $supportRequest->load(['vendor', 'messages.sender'])]);
@@ -72,22 +80,26 @@ class AdminSupportController extends Controller
      */
     public function update(Request $request, SupportRequest $supportRequest): RedirectResponse
     {
+        // Check the reply and the new status.
         $validated = $request->validate([
             'message' => ['required', 'string', 'max:5000'],
             'status' => ['required', 'in:Open,In progress,Resolved'],
         ]);
 
+        // Save the admin's message in the conversation.
         $message = $supportRequest->messages()->create([
             'user_id' => $request->user()->id,
             'sender_name' => $request->user()->name,
             'sender_role' => 'admin',
             'body' => $validated['message'],
         ]);
+        // Update the status and record when it was answered.
         $supportRequest->update([
             'status' => $validated['status'],
             'admin_reply' => $validated['message'],
             'replied_at' => now(),
         ]);
+        // Notify the vendor about the reply.
         $supportRequest->load('vendor');
         $supportRequest->vendor->notify(new SupportMessageReceived($supportRequest, $message));
 

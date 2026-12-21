@@ -1,4 +1,5 @@
 <x-layouts.vendor title="Stall & Account Details" active="stall">
+    {{-- Prepare the stall size, rate and contract details shown below. --}}
     @php
         $dimensions = $stall?->dimensions;
         if (! $dimensions && $stall?->length_m && $stall?->width_m) {
@@ -15,11 +16,13 @@
 
     <div class="mx-auto max-w-[1180px] px-4 py-6 sm:px-5 sm:py-8 md:px-8 md:py-10">
         <p class="m-0 text-[10px] font-semibold tracking-[.12em] text-slate-400">{{ $vendor?->stall_number ?: 'PENDING ASSIGNMENT' }} · MUNICIPAL MARKET</p>
+        {{-- Page heading. --}}
         <section class="mt-2 flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-4">
             <div><h1 class="m-0 text-3xl font-bold tracking-tight text-slate-900">Stall &amp; Account Details</h1><p class="mb-0 mt-2 max-w-3xl text-sm text-slate-500">Contract, stall assignment, and vendor contact details currently stored by Market Administration.</p></div>
             <span class="inline-flex items-center gap-2 text-xs text-slate-500"><i class="size-2 rounded-full bg-slate-400"></i>Read-only system record</span>
         </section>
 
+        {{-- Summary cards: stall, size, rate and contract status. --}}
         <section class="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Stall summary">
             <article class="rounded-md border border-slate-200 bg-white p-5"><small class="font-semibold uppercase tracking-wide text-slate-400">Stall designation</small><strong class="mt-2 block text-xl text-slate-900">{{ $vendor?->stall_number ?: 'Pending assignment' }}</strong><p class="mb-0 mt-1 text-xs text-slate-500">{{ $stall?->stall_type ?: 'Stall type not recorded' }}</p></article>
             <article class="rounded-md border border-slate-200 bg-white p-5"><small class="font-semibold uppercase tracking-wide text-slate-400">Assigned size</small><strong class="mt-2 block text-xl text-slate-900">{{ $area }}</strong><p class="mb-0 mt-1 text-xs text-slate-500">{{ $dimensions ?: 'Dimensions not recorded' }}</p></article>
@@ -29,6 +32,7 @@
 
         <div class="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div class="grid content-start gap-5">
+                {{-- Stall and contract details. --}}
                 <section class="rounded-md border border-slate-200 bg-white">
                     <header class="border-b border-slate-200 px-5 py-4"><h2 class="m-0 text-base font-bold text-slate-900">Stall &amp; Contract Specifications</h2><p class="mb-0 mt-1 text-xs text-slate-500">Physical assignment and registered lease details.</p></header>
                     <dl class="m-0 grid gap-x-8 px-5 sm:grid-cols-2">
@@ -46,6 +50,7 @@
                     </dl>
                 </section>
 
+                {{-- Contact details on file. --}}
                 <section class="rounded-md border border-slate-200 bg-white">
                     <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4"><div><h2 class="m-0 text-base font-bold text-slate-900">Contact Information on File</h2><p class="mb-0 mt-1 text-xs text-slate-500">Registered vendor contact details.</p></div><span class="text-xs text-slate-400">Read-only record</span></header>
                     <dl class="m-0 grid gap-x-8 px-5 sm:grid-cols-2">
@@ -57,6 +62,7 @@
                 </section>
             </div>
 
+            {{-- Side panel: contract documents, market officials and how to request changes. --}}
             <aside class="grid content-start gap-5">
                 <section class="rounded-md border border-slate-200 bg-white p-5"><h2 class="m-0 text-xs font-semibold uppercase tracking-wide text-slate-400">Contract documents</h2><p class="mb-0 mt-3 text-sm text-slate-600">No contract files are stored in the vendor record yet. Contact Market Administration for official copies.</p></section>
                 <section class="rounded-md border border-slate-200 bg-white p-5"><h2 class="m-0 text-xs font-semibold uppercase tracking-wide text-slate-400">Assigned market officials</h2><p class="mb-0 mt-3 text-sm text-slate-600">Official names and assignments are not stored in the current system.</p></section>

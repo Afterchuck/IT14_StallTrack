@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Receipt {{ $payment->stalltrack_reference }} · StallTrack</title>
+    {{-- Shared receipt styles plus print-only adjustments. --}}
     @include('receipts.partials.styles')
     @vite(['resources/js/app.js'])
     <style>
@@ -11,6 +12,7 @@
     </style>
 </head>
 <body>
+    {{-- Back link and download button for staff. --}}
     <div class="receipt-back-row no-print"><a class="receipt-back" href="{{ $backUrl }}"><span aria-hidden="true">&larr;</span> Back</a></div>
     <nav class="receipt-toolbar" aria-label="Receipt actions">
         <div class="receipt-actions">
@@ -18,6 +20,7 @@
         </div>
     </nav>
 
+    {{-- The receipt itself. --}}
     @include('receipts.partials.card', ['payment' => $payment])
 </body>
 </html>

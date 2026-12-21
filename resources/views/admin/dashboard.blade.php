@@ -1,4 +1,5 @@
 <x-layouts.admin title="Dashboard" active="dashboard">
+    {{-- Page heading with quick links. --}}
     <section class="dashboard-heading">
         <div>
             <h1>Dashboard</h1>
@@ -10,6 +11,7 @@
         </div>
     </section>
 
+    {{-- Summary cards for vendors, stalls, rentals and collections. --}}
     <section class="metrics-grid" aria-label="Dashboard metrics">
         <article>
             <small>Total vendors</small>
@@ -53,6 +55,7 @@
         </article>
     </section>
 
+    {{-- Search bills on the dashboard. --}}
     <form method="GET" action="{{ route('dashboard') }}" class="dashboard-panel flex flex-wrap items-end gap-3">
         @if ($errors->any())
             <p class="w-full text-sm text-rose-700" role="alert">{{ $errors->first() }}</p>
@@ -66,6 +69,7 @@
         <p class="w-full text-sm text-slate-500">Search applies to the two bill lists below (up to 8 matches each). Summary metrics above remain market-wide.</p>
     </form>
 
+    {{-- Unpaid bills that are coming up. --}}
     <section class="dashboard-panel">
         <div class="panel-title">
             <div>
@@ -84,6 +88,7 @@
         @endif
     </section>
 
+    {{-- Bills that are past due. --}}
     <section class="dashboard-panel overdue-panel">
         <div class="panel-title">
             <div>

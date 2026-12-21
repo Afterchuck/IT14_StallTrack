@@ -1,4 +1,5 @@
 <x-layouts.admin title="Record payment" active="payments">
+    {{-- Page heading. --}}
     <div class="page-heading vendor-form-heading">
         <div>
             <h1>
@@ -10,12 +11,14 @@
         </div>
     </div>
 
+    {{-- Validation errors. --}}
     @if ($errors->any())
         <div class="form-alert portal-alert">
             Please check the payment details and try again.
         </div>
     @endif
 
+    {{-- Form to record a payment for a vendor. --}}
     <section class="form-panel payment-form-panel">
         <form method="POST" action="{{ route('payments.store') }}" class="portal-form">
             @csrf

@@ -5,6 +5,9 @@ namespace App\Notifications;
 use App\Models\Bill;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Tells the vendor and collectors that a rent bill or reminder was sent.
+ */
 class RentalBillSent extends Notification
 {
     public function __construct(public Bill $bill, public bool $reminder = false) {}

@@ -3,6 +3,7 @@
     <svg class="size-3.5 shrink-0 fill-none stroke-current stroke-2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
     {{ $payment->proof_path ? 'Replace receipt' : 'Upload receipt' }}
 </button>
+{{-- Pop-up for uploading an e-wallet receipt for one payment in the history list. --}}
 <dialog id="row-proof-{{ $payment->id }}" class="m-auto w-full max-w-lg rounded-lg border border-slate-200 p-5 shadow-2xl backdrop:bg-slate-950/70" aria-labelledby="row-proof-title-{{ $payment->id }}" onclick="if (event.target === this) this.close()">
     <div class="flex items-start justify-between gap-4">
         <div>
@@ -12,10 +13,12 @@
         <button type="button" class="cursor-pointer border-0 bg-transparent text-2xl leading-none text-slate-500 hover:text-slate-800" onclick="this.closest('dialog').close()" aria-label="Close">&times;</button>
     </div>
 
+    {{-- Errors from the last attempt, shown only in this payment's pop-up. --}}
     @if ($reopen && $errors->any())
         <div class="mt-3 rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert"><ul class="m-0 list-disc pl-5">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
     @endif
 
+    {{-- Upload form: receipt image, reference number and account details. --}}
     <form method="POST" action="{{ route('vendor.payment.proof.store') }}" enctype="multipart/form-data" class="mt-4 grid gap-4">
         @csrf
         <input type="hidden" name="payment_id" value="{{ $payment->id }}">
@@ -42,6 +45,7 @@
     </form>
 </dialog>
 @once
+    {{-- Show a preview of the chosen image before uploading. --}}
     <script>
         document.addEventListener('change', (event) => {
             const input = event.target.closest('[data-row-proof-input]');
@@ -74,6 +78,7 @@
         });
     </script>
 @endonce
+{{-- Reopen the pop-up after a failed upload so the vendor can fix it. --}}
 @if ($reopen)
     <script>document.getElementById('row-proof-{{ $payment->id }}').showModal();</script>
 @endif

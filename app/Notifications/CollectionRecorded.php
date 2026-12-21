@@ -5,6 +5,9 @@ namespace App\Notifications;
 use App\Models\Payment;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Tells the vendor that a collector recorded their payment.
+ */
 class CollectionRecorded extends Notification
 {
     public function __construct(public Payment $payment, public string $collectionMethod) {}

@@ -1,4 +1,5 @@
 <x-layouts.admin title="Add new vendor" active="vendors">
+    {{-- Page heading. --}}
     <div class="page-heading vendor-form-heading">
         <div>
             <h1>
@@ -10,12 +11,14 @@
         </div>
     </div>
 
+    {{-- Validation errors. --}}
     @if ($errors->any())
         <div class="form-alert portal-alert">
             Please check the highlighted details and try again.
         </div>
     @endif
 
+    {{-- Form to add a vendor: name, contact details, address and ID photo. --}}
     <form method="POST" action="{{ route('vendors.store') }}" class="vendor-form" enctype="multipart/form-data">
         @csrf
 
@@ -74,6 +77,7 @@
             </div>
         </section>
 
+        {{-- Cancel or save. --}}
         <div class="vendor-form-actions">
             <a href="{{ route('vendors.index') }}">
                 Cancel

@@ -1,7 +1,10 @@
 <x-layouts.admin title="Bill payment" active="payments">
+    {{-- Page heading with the vendor, stall and period. --}}
     <section class="page-heading"><h1>{{ $bill->vendor_name }} — Bill #{{ $bill->id }}</h1><p>Stall {{ $bill->stall_number ?: 'unassigned' }} · {{ $bill->period_start->format('M d, Y') }} – {{ $bill->period_end->format('M d, Y') }}</p></section>
+    {{-- Success and error messages. --}}
     @if (session('success'))<div class="success-alert" role="status">{{ session('success') }}</div>@endif
     @if ($errors->any())<div class="form-alert" role="alert"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+    {{-- Send the bill notice or a reminder to the vendor. --}}
     <section class="dashboard-panel mb-5">
         <h2 class="text-lg font-bold">Vendor notification</h2>
         @if ($bill->contract_number)<p class="text-sm text-slate-500">Contract {{ $bill->contract_number }}</p>@endif
@@ -17,6 +20,7 @@
             <p class="mt-2 text-xs text-slate-500">One notification per bill every 24 hours. No new bill or payment is created.</p>
         @else<p class="text-sm text-emerald-700">Fully paid — no payment reminder needed.</p>@endif
     </section>
+    {{-- Summary cards: amount, paid, remaining and due date. --}}
     <section class="vendor-summary-grid">
         <article><small>Bill amount</small><strong>₱{{ number_format((float) $bill->amount, 2) }}</strong></article>
         <article><small>Paid so far</small><strong>₱{{ number_format((float) $bill->paid_amount, 2) }}</strong></article>
@@ -24,8 +28,10 @@
         <article><small>Due {{ $bill->due_date->format('M d, Y') }}</small><strong>{{ $bill->status }}</strong>@if ($bill->is_overdue)<small class="text-rose-700">Overdue</small>@endif</article>
     </section>
 
+    {{-- Unpaid bills: record a cash payment, or apply an existing receipt. --}}
     @if ($bill->status !== 'Fully paid')
         <button type="button" class="app-btn-primary mt-5" onclick="document.getElementById('payment-dialog').showModal()">Record full or partial payment</button>
+        {{-- Pop-up form to record a cash payment received at the office. --}}
         <dialog id="payment-dialog" class="m-auto w-full max-w-lg rounded-xl border border-slate-200 p-6 shadow-xl backdrop:bg-slate-900/50" aria-labelledby="payment-title">
             <h2 id="payment-title" class="m-0 text-xl font-bold">Confirm manual payment</h2>
             @if ($errors->any())<div class="form-alert" role="alert"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
@@ -46,6 +52,7 @@
                 </div>
             </form>
         </dialog>
+        {{-- Older receipts not yet linked to any bill, which can be applied here. --}}
         @if ($legacyPayments->isNotEmpty())
             <details class="form-panel mt-5">
                 <summary class="cursor-pointer font-semibold">Apply existing receipt</summary>
@@ -71,6 +78,7 @@
         <div class="success-alert mt-5">This bill is fully paid. See the payment history below.</div>
     @endif
 
+    {{-- Every payment on this bill, with the option to reverse confirmed ones. --}}
     <section class="dashboard-panel mt-5">
         <div class="panel-title"><div><h2>Payment history</h2><p>Each installment and reversal is retained. Reversing a record restores the bill's balance; it does not issue a refund.</p></div></div>
         <div class="dashboard-table-wrap"><table class="dashboard-table">
@@ -98,6 +106,7 @@
             @empty<tr><td colspan="5">No payments yet.</td></tr>@endforelse</tbody>
         </table></div>
     </section>
+    {{-- Open the payment pop-up, and reopen it after a failed attempt. --}}
     @if ($bill->status !== 'Fully paid')
         <script>
             const received = document.getElementById('received-amount');
