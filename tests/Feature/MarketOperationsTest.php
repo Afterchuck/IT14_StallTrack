@@ -580,7 +580,7 @@ class MarketOperationsTest extends TestCase
 
         $this->actingAs($admin)->get(route('vendors.index'))
             ->assertSee('+ Add Vendor')
-            ->assertDontSee('+ Add Stall')
+            ->assertDontSee('+ Register New Stall')
             ->assertSee('id="addVendorModal"', false)
             ->assertSee('id="addVendorForm"', false)
             ->assertDontSee('id="addStallModal"', false)
