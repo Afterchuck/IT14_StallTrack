@@ -6,6 +6,9 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * Route guard that limits a page to the roles listed on the route (admin, vendor or collector).
+ */
 class EnsureRole
 {
     /**
@@ -15,6 +18,7 @@ class EnsureRole
      */
     public function handle(Request $request, Closure $next, string ...$roles): Response
     {
+        // Stop with "403 Forbidden" when no one is signed in or the role is not allowed.
         abort_unless($request->user() !== null && in_array($request->user()->role, $roles, true), 403);
 
         return $next($request);

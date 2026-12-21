@@ -1,7 +1,9 @@
 <x-layouts.vendor title="Rental bill" active="payments">
+    {{-- Bill details for the vendor. --}}
     <section class="mx-auto flex max-w-6xl flex-col gap-5 p-4 sm:p-5 md:p-8">
         <div><h1 class="text-2xl font-bold">Bill #{{ $bill->id }} · Stall {{ $bill->stall_number ?: 'Unassigned' }}</h1><p>{{ $bill->vendor_name }} @if ($bill->contract_number)· Contract {{ $bill->contract_number }}@endif</p></div>
         <div class="rounded-xl border border-slate-200 bg-white p-5"><x-bill-table :bills="collect([$bill])" /></div>
+        {{-- Unpaid bills show the balance and a Pay button; paid bills say so. --}}
         @if (\App\Models\Bill::cents($bill->balance) > 0)
             <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                 <p class="m-0 text-sm text-emerald-900">Remaining balance: <strong>₱{{ number_format((float) $bill->balance, 2) }}</strong>. You can pay the full balance or part of it now, and pay the rest later.</p>
@@ -11,6 +13,7 @@
             <p class="m-0 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">This bill is fully paid. No further payment is needed.</p>
         @endif
         <p class="text-sm text-slate-600">Each payment is listed separately. Only confirmed payments reduce this bill’s balance; contact the office if a receipt is missing or incorrect.</p>
+        {{-- Every payment made toward this bill, including pending and rejected ones. --}}
         <section class="rounded-xl border border-slate-200 bg-white p-5">
             <h2 class="mb-4 text-lg font-bold">Payment history for this bill</h2>
             <div class="overflow-x-auto"><table class="w-full min-w-[720px] text-left text-sm">

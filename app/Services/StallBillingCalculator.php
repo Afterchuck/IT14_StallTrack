@@ -6,6 +6,9 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use OverflowException;
 
+/**
+ * Rent calculator based on stall size and sectional rate, with late charges and contract warnings. Uses whole centavos to avoid rounding errors.
+ */
 class StallBillingCalculator
 {
     /**
@@ -34,12 +37,14 @@ class StallBillingCalculator
         string $contractEndDate,
     ): array {
         $lengthInHundredths = $this->toMinorUnits($length, 'length', 6);
+        // Convert inputs to whole numbers and check the dates.
         $widthInHundredths = $this->toMinorUnits($width, 'width', 6);
         $rateInCentavos = $this->toMinorUnits($sectionalRate, 'sectional rate', 8);
         $billingDay = $this->parseDate($billingDate, 'billing date');
         $dueDay = $this->parseDate($dueDate, 'due date');
         $contractEndDay = $this->parseDate($contractEndDate, 'contract end date');
 
+        // Bills fall due on the 20th of the month.
         if ($dueDay->format('j') !== '20') {
             throw new InvalidArgumentException('The due date must be the 20th day of the month.');
         }
@@ -60,8 +65,10 @@ class StallBillingCalculator
             $balance = $this->roundHalfUp($balance, 102, 100);
         }
 
+        // Contracts must be renewed after December 31 of the contract's final year.
         $renewalDeadline = $contractEndDay->setDate((int) $contractEndDay->format('Y'), 12, 31);
 
+        // Results as peso amounts, plus warning flags for two unpaid months or 30 days abandoned.
         return [
             'base_rent' => $this->formatCentavos($baseRent),
             'late_surcharge' => $this->formatCentavos($lateSurcharge),
@@ -75,6 +82,9 @@ class StallBillingCalculator
         ];
     }
 
+    /**
+     * Check a decimal input and convert it to hundredths (centavos).
+     */
     private function toMinorUnits(string $value, string $field, int $maximumWholeDigits): int
     {
         $pattern = '/^\d{1,'.$maximumWholeDigits.'}(?:\.\d{1,2})?$/D';
@@ -91,6 +101,9 @@ class StallBillingCalculator
         return $minorUnits;
     }
 
+    /**
+     * Base rent = length × width × sectional rate, rejected if the result is too large.
+     */
     private function calculateBaseRent(int $length, int $width, int $rate): int
     {
         $areaInHundredths = $length * $width;
@@ -103,6 +116,9 @@ class StallBillingCalculator
         return $this->roundHalfUp($areaInHundredths * $rate, 1, 10_000);
     }
 
+    /**
+     * Multiply by a fraction and round halves up, guarding against overflow.
+     */
     private function roundHalfUp(int $amount, int $numerator, int $denominator): int
     {
         if ($amount > intdiv(PHP_INT_MAX, $numerator)) {
@@ -115,6 +131,9 @@ class StallBillingCalculator
             + (($scaledAmount % $denominator) >= intdiv($denominator + 1, 2) ? 1 : 0);
     }
 
+    /**
+     * Read a strict YYYY-MM-DD date or reject it.
+     */
     private function parseDate(string $date, string $field): DateTimeImmutable
     {
         $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
@@ -125,6 +144,9 @@ class StallBillingCalculator
         return $parsedDate;
     }
 
+    /**
+     * Format centavos as a peso amount with two decimals.
+     */
     private function formatCentavos(int $amount): string
     {
         return intdiv($amount, 100).'.'.str_pad((string) ($amount % 100), 2, '0', STR_PAD_LEFT);

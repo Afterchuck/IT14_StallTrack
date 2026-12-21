@@ -6,10 +6,14 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * A market stall that can be rented to a vendor.
+ */
 class Stall extends Model
 {
     use HasFactory;
 
+    // Stall details the admin can enter or import.
     protected $fillable = [
         'stall_number',
         'market_section',
@@ -23,6 +27,7 @@ class Stall extends Model
         'status',
     ];
 
+    // Keep size and money values to two decimal places.
     protected function casts(): array
     {
         return [
@@ -33,6 +38,9 @@ class Stall extends Model
         ];
     }
 
+    /**
+     * Every rental contract this stall has had.
+     */
     public function rentals(): HasMany
     {
         return $this->hasMany(Rental::class);

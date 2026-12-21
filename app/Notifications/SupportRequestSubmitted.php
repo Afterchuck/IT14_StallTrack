@@ -5,6 +5,9 @@ namespace App\Notifications;
 use App\Models\SupportRequest;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Tells admins that a vendor opened a new support request.
+ */
 class SupportRequestSubmitted extends Notification
 {
     public function __construct(public SupportRequest $supportRequest) {}

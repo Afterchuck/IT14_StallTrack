@@ -23,6 +23,7 @@ class AdminPaymentMethodController extends Controller
      */
     public function index(): View
     {
+        // Load the E-Wallet channel, creating it switched off the first time.
         $channels = collect(self::PROVIDERS)->mapWithKeys(function (string $provider): array {
             return [$provider => PaymentChannel::firstOrCreate(
                 ['provider' => $provider],
@@ -38,6 +39,7 @@ class AdminPaymentMethodController extends Controller
      */
     public function update(Request $request): RedirectResponse
     {
+        // Check the form: on/off switch, account details and an optional QR image up to 5 MB.
         $data = $request->validate([
             'channels' => ['required', 'array'],
             'channels.E-Wallet' => ['required', 'array'],
@@ -48,6 +50,7 @@ class AdminPaymentMethodController extends Controller
             'channels.E-Wallet.qr' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
+        // A channel cannot be switched on without a QR code.
         foreach (self::PROVIDERS as $provider) {
             if ($data['channels'][$provider]['enabled']
                 && ! $request->hasFile("channels.{$provider}.qr")
@@ -56,8 +59,10 @@ class AdminPaymentMethodController extends Controller
             }
         }
 
+        // Keep track of old and new QR files so the right ones can be deleted later.
         $oldQrPaths = [];
         $newQrPaths = [];
+        // Save every channel together; if anything fails, delete the newly uploaded files.
         try {
             DB::transaction(function () use ($data, $request, &$oldQrPaths, &$newQrPaths): void {
                 foreach (self::PROVIDERS as $provider) {
@@ -85,6 +90,7 @@ class AdminPaymentMethodController extends Controller
             throw $exception;
         }
 
+        // Delete QR images that were replaced, only after the save succeeded.
         foreach ($oldQrPaths as $provider => $oldQrPath) {
             $newQrPath = PaymentChannel::where('provider', $provider)->value('qr_path');
             if ($oldQrPath && $oldQrPath !== $newQrPath) {
@@ -92,6 +98,7 @@ class AdminPaymentMethodController extends Controller
             }
         }
 
+        // Back to the page with a confirmation.
         return redirect()->route('payment-methods.index')->with('success', 'Payment methods saved.');
     }
 }

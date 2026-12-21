@@ -1,11 +1,15 @@
+/* Tailwind CSS, plus the app's shared styles below. */
 @import 'tailwindcss';
 
+/* Base styles for the whole page. */
 @layer base {
     body { @apply m-0 font-sans text-slate-800 antialiased; }
     input, select, textarea { @apply outline-none; }
 }
 
+/* Reusable component classes. */
 @layer components {
+    /* Older admin layout: header, menu, account menu and footer. */
     .admin-page { @apply min-h-screen bg-slate-50; }
     .admin-header { @apply flex min-h-16 items-center gap-8 border-b border-slate-200 bg-white px-8; }
     .admin-brand { @apply flex items-center gap-2 text-lg font-bold text-slate-800 no-underline; }
@@ -30,6 +34,7 @@
     .admin-footer span:last-child { @apply flex gap-4; }
     .admin-footer a { @apply text-slate-500 no-underline hover:text-emerald-700; }
 
+    /* Page headings, search boxes and buttons. */
     .dashboard-heading, .stall-management-heading, .rentals-heading, .vendor-directory-heading, .payment-page-heading { @apply mb-8 flex items-end justify-between gap-6; }
     .dashboard-heading h1, .page-heading h1, .payment-page-heading h1, .stall-management-heading h1, .rentals-heading h1, .vendor-directory-heading h1 { @apply m-0 text-3xl font-bold tracking-tight text-slate-900; }
     .dashboard-heading p, .page-heading p, .stall-management-heading p, .rentals-heading p, .vendor-directory-heading p { @apply mt-2 text-sm text-slate-500; }
@@ -39,15 +44,18 @@
     .outline-button, .black-button, .accent-button, .stall-add-button, .stall-filter-button { @apply inline-flex min-h-10 items-center justify-center rounded-md px-4 text-sm font-semibold no-underline transition; }
     .outline-button, .stall-filter-button { @apply border border-slate-300 bg-white text-slate-700 hover:bg-slate-100; }
     .black-button, .accent-button, .stall-add-button { @apply bg-emerald-700 text-white hover:bg-emerald-800; }
+    /* Summary cards. */
     .metrics-grid, .stall-summary-grid { @apply mb-8 grid gap-4 md:grid-cols-2 xl:grid-cols-4; }
     .metrics-grid article, .stall-summary-grid article { @apply relative rounded-lg border border-slate-200 bg-white p-5 shadow-sm; }
     .metrics-grid small, .stall-summary-grid small { @apply block text-xs font-semibold uppercase tracking-wide text-slate-500; }
     .metrics-grid strong, .stall-summary-grid strong { @apply mt-3 block text-2xl font-bold text-slate-900; }
     .metrics-grid em, .stall-summary-grid span { @apply mt-2 block text-xs not-italic text-slate-500; }
+    /* Text colors for good, warning and danger values. */
     .good, .green-text, .good-number { @apply text-emerald-700; }
     .warning, .warning-number { @apply text-amber-600; }
     .danger, .amount-overdue { @apply text-rose-700; }
     .danger-card { @apply border-rose-200 bg-rose-50; }
+    /* Panels and tables. */
     .dashboard-panel, .table-card, .form-panel, .empty-panel, .vendor-directory, .payments-section, .rentals-section { @apply mb-8 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm; }
     .dashboard-panel { @apply p-6; }
     .panel-title, .payments-toolbar { @apply mb-5 flex items-start justify-between gap-4; }
@@ -60,6 +68,7 @@
     .dashboard-table tr:last-child td, .table-card tr:last-child td { @apply border-b-0; }
     .dashboard-table td small, .vendor-directory-table td small { @apply mt-1 block text-xs text-slate-400; }
     .dashboard-table a { @apply text-sm font-medium text-emerald-700 no-underline hover:underline; }
+    /* Status pills, including the vendor account status drop-down colors. */
     .table-status, .status, .vendor-status-pill { @apply inline-flex rounded-full px-2.5 py-1 text-xs font-semibold; }
     .table-status.upcoming, .status.active, .vendor-status-pill.active { @apply bg-emerald-50 text-emerald-700; }
     .table-status.pending, .vendor-status-pill.pending { @apply bg-amber-50 text-amber-700; }
@@ -73,6 +82,7 @@
     .vendor-approval-select:has(option[value="Not approved"]:checked) { @apply border-rose-200 bg-rose-50 text-rose-700; }
     .table-pagination, .table-footer, .vendor-directory-footer { @apply flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500; }
 
+    /* Empty states, forms, alerts and upload boxes. */
     .page-heading { @apply mb-6; }
     .empty-panel { @apply p-10 text-center; }
     .empty-icon { @apply mb-3 text-4xl text-slate-400; }
@@ -104,6 +114,7 @@
     .money-input span, .modal-money-input span { @apply absolute top-1/2 left-3 -translate-y-1/2 text-sm text-slate-500; }
     .money-input input, .modal-money-input input { @apply pl-7; }
 
+    /* Vendor directory, filters and pagination. */
     .vendor-directory, .payments-section, .rentals-section { @apply p-6; }
     .vendor-directory-toolbar, .payment-filters, .stall-filter-bar, .rentals-filters { @apply mb-5 flex flex-wrap items-center gap-3; }
     .vendor-directory-footer > span { @apply flex items-center gap-2; }
@@ -112,6 +123,7 @@
     .vendor-empty-state { @apply h-24 text-center text-slate-500; }
     .payment-date { @apply h-10 rounded-md border border-slate-300 px-3 text-sm; }
 
+    /* Older pop-up styles opened by link anchors. */
     .vendor-modal { @apply fixed inset-0 z-40 hidden bg-slate-950/40; }
     .vendor-modal:target { @apply grid place-items-center; }
     .vendor-modal-backdrop { @apply absolute inset-0; }
@@ -123,6 +135,7 @@
     .vendor-modal-field.full { @apply col-span-2; }
     .vendor-modal-actions { @apply col-span-2 border-t border-slate-200 pt-5; }
 
+    /* Vendor, rental and stall management pages. */
     .vendor-management-page, .rental-management-page, .stall-management-page { @apply space-y-6; }
     .vendor-breadcrumb, .rental-breadcrumb, .stall-breadcrumb { @apply text-xs text-slate-500; }
     .vendor-management-hero, .rental-heading { @apply flex items-end justify-between gap-4; }
@@ -186,6 +199,7 @@
     .vendor-side-panels { @apply md:grid-cols-1; }
     .field-help { @apply text-[10px] text-slate-400; }
 
+    /* Pop-ups, confirmation cards and the standard buttons. */
     /* Interactive modal dialogs & confirmation popups */
     .app-modal-overlay { @apply fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto; }
     .app-modal-panel { @apply relative z-10 max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white shadow-2xl border border-slate-100 my-auto; }
@@ -210,6 +224,7 @@
     .app-notice-box { @apply rounded-xl bg-blue-50/80 border border-blue-100 p-4 text-xs text-slate-700 flex gap-3 items-start; }
     .app-stall-pill { @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200; }
 
+    /* Tablet layout adjustments. */
     @media (max-width: 768px) {
         .admin-header { @apply flex-wrap gap-3 px-4 py-3; }
         .admin-nav { @apply order-3 w-full overflow-x-auto; }
@@ -221,6 +236,7 @@
         .vendor-modal-field.full, .vendor-modal-actions { @apply col-span-1; }
     }
 
+    /* Phone layout adjustments. */
     @media (max-width: 640px) {
         .vendor-portal main > header > div > span { @apply text-[11px]; }
         .vendor-portal .vendor-mobile-detail-list { grid-template-columns: minmax(0, 1fr); row-gap: 0.25rem; }

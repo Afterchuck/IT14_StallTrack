@@ -1,13 +1,16 @@
+{{-- Pick which receipt to pop up: one just submitted, or a confirmed one the vendor has not seen. --}}
 @php
     $submittedPayment = $submittedPaymentReceipt ?? null;
     $popupPayment = $submittedPayment ?? ($unseenReceiptPayment ?? null);
     $isOfficialPopup = $popupPayment && $submittedPayment === null;
 @endphp
 
+{{-- Receipt pop-up shown automatically on vendor pages. --}}
 @if ($popupPayment)
     @include('receipts.partials.styles')
     <dialog id="payment-receipt-popup" class="receipt-dialog" aria-labelledby="receipt-heading-{{ $popupPayment->id }}" open>
         <div class="receipt-dialog-body">
+            {{-- Message explaining the payment's current stage. --}}
             <p class="receipt-dialog-notice" role="status">
                 @if ($isOfficialPopup)
                     {{ $popupPayment->payment_method === 'Cash'
@@ -21,6 +24,7 @@
                     Your E-Wallet payment details were submitted and are waiting for verification. Your official receipt appears once Market Administration approves the payment.
                 @endif
             </p>
+            {{-- Official receipts: download, view, and a Close button that marks it seen. Pending ones: download and Close. --}}
             <nav class="receipt-toolbar" aria-label="Receipt actions">
                 <div class="receipt-actions">
                     @if ($isOfficialPopup)
@@ -36,9 +40,11 @@
                     @endif
                 </div>
             </nav>
+            {{-- The receipt itself. --}}
             @include('receipts.partials.card', ['payment' => $popupPayment])
         </div>
     </dialog>
+    {{-- Close button for pending receipts. --}}
     <script>
         (() => {
             const receiptPopup = document.getElementById('payment-receipt-popup');

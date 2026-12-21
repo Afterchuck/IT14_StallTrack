@@ -9,17 +9,22 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * A rent bill for one billing period. Its balance only drops when a payment is approved or confirmed.
+ */
 class Bill extends Model
 {
     /** @use HasFactory<BillFactory> */
     use HasFactory;
 
+    // Columns filled when a bill is created or sent.
     protected $fillable = [
         'vendor_id', 'vendor_name', 'stall_number', 'period_start', 'period_end',
         'due_date', 'amount', 'paid_amount', 'created_by',
         'rental_id', 'contract_number', 'sent_at', 'last_reminded_at',
     ];
 
+    // Read dates as dates, money as two-decimal amounts and send times as date-times.
     protected function casts(): array
     {
         return [
@@ -29,16 +34,25 @@ class Bill extends Model
         ];
     }
 
+    /**
+     * The vendor who owes this bill.
+     */
     public function vendor(): BelongsTo
     {
         return $this->belongsTo(Vendor::class);
     }
 
+    /**
+     * The rental contract this bill was issued under.
+     */
     public function rental(): BelongsTo
     {
         return $this->belongsTo(Rental::class);
     }
 
+    /**
+     * Payments that have been applied to this bill.
+     */
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
@@ -73,16 +87,23 @@ class Bill extends Model
             ->sum(fn (string $amount): int => self::cents($amount));
     }
 
+    /**
+     * Bills that still have money owed.
+     */
     public function scopeOutstanding(Builder $query): Builder
     {
         return $query->whereColumn('paid_amount', '<', 'amount');
     }
 
+    /**
+     * Search bills by vendor name, stall number or contract number.
+     */
     public function scopeSearch(Builder $query, ?string $search): Builder
     {
         if (! filled($search)) {
             return $query;
         }
+        // Escape wildcard characters so the search text is matched literally.
         $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($search)).'%';
 
         return $query->where(fn (Builder $bills) => $bills->whereRaw("vendor_name LIKE ? ESCAPE '!'", [$term])
@@ -129,11 +150,17 @@ class Bill extends Model
             ->whereDate('period_end', '>=', $start);
     }
 
+    /**
+     * Remaining amount owed: bill amount minus verified payments.
+     */
     public function getBalanceAttribute(): string
     {
         return self::decimal(self::cents($this->amount) - self::cents($this->paid_amount ?? '0'));
     }
 
+    /**
+     * Fully paid, Partially paid or Unpaid, based on the balance.
+     */
     public function getStatusAttribute(): string
     {
         if (self::cents($this->balance) === 0) {
@@ -143,6 +170,9 @@ class Bill extends Model
         return self::cents($this->paid_amount ?? '0') > 0 ? 'Partially paid' : 'Unpaid';
     }
 
+    /**
+     * True when money is still owed after the due date.
+     */
     public function getIsOverdueAttribute(): bool
     {
         return self::cents($this->balance) > 0 && $this->due_date->lt(today());
@@ -153,12 +183,16 @@ class Bill extends Model
      */
     public static function cents(string $amount): int
     {
+        // Split the amount into pesos and centavos without floating-point rounding errors.
         $sign = str_starts_with($amount, '-') ? -1 : 1;
         [$whole, $fraction] = array_pad(explode('.', ltrim($amount, '-'), 2), 2, '');
 
         return $sign * (((int) $whole * 100) + (int) str_pad($fraction, 2, '0'));
     }
 
+    /**
+     * Convert centavos back to a peso amount with two decimals, such as 1500.00.
+     */
     public static function decimal(int $centavos): string
     {
         return ($centavos < 0 ? '-' : '').intdiv(abs($centavos), 100).'.'.str_pad((string) (abs($centavos) % 100), 2, '0', STR_PAD_LEFT);

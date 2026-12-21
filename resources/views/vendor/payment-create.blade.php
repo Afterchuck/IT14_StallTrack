@@ -1,8 +1,11 @@
 <x-layouts.vendor title="Submit Stall Rent Payment" active="payments">
+    {{-- The bill chosen in the link or form, otherwise the first unpaid one. --}}
     @php($selectedBill = $bills->firstWhere('id', old('bill_id', request()->integer('bill'))) ?? $bills->first())
+    {{-- Default payment method: the last choice, otherwise the first e-wallet, otherwise Cash. --}}
     @php($defaultPaymentMethod = old('payment_method', $paymentChannels->first()?->provider ?? 'Cash'))
 
     <div class="mx-auto max-w-[1120px] px-4 py-6 sm:px-5 sm:py-8 md:px-8 md:py-10">
+        {{-- Page heading. --}}
         <section class="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
                 <p class="m-0 text-[10px] font-semibold uppercase tracking-[.12em] text-emerald-700">{{ $vendor?->stall_number ?: 'STALL NOT ASSIGNED' }} &middot; MUNICIPAL MARKET</p>
@@ -19,12 +22,14 @@
             @endif
         </section>
 
+        {{-- Validation errors. --}}
         @if ($errors->any())
             <div class="mb-5 rounded-md border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800" role="alert">
                 <ul class="m-0 list-disc pl-5">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
             </div>
         @endif
 
+        {{-- Nothing to pay: explain why, and point to any e-wallet payment still missing its receipt. --}}
         @if ($bills->isEmpty())
             @if ($proofTargetPayment)
                 <p class="mb-5 mt-0 rounded-md bg-indigo-50 p-3 text-sm text-indigo-900" role="status">
@@ -51,6 +56,7 @@
             </section>
         @else
             <div class="grid gap-5 xl:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)]">
+                {{-- Step 1: choose Cash or an e-wallet published by the admin. --}}
                 <section class="grid content-start gap-5">
                     <article class="rounded-lg border border-slate-200 bg-white p-5">
                         <div class="mb-4 flex items-center justify-between"><h2 class="m-0 text-base font-bold text-slate-900">1. Select payment method</h2><span class="text-xs text-emerald-700">Cash or e-wallet</span></div>
@@ -74,7 +80,9 @@
                     </article>
                 </section>
 
+                {{-- Step 2: the form for the chosen method, shown as a pop-up. --}}
                 <section class="grid content-start gap-5">
+                    {{-- Cash form: the vendor promises to pay in cash; a collector confirms it later. --}}
                     <div class="fixed inset-0 z-50 hidden items-center justify-center overflow-y-auto bg-slate-950/70 p-5" data-payment-panel="Cash" data-payment-modal role="dialog" aria-modal="true" aria-labelledby="cash-payment-form-title">
                     <form method="POST" action="{{ route('vendor.payment.store') }}" class="relative my-auto w-full max-w-2xl rounded-lg border border-slate-200 bg-white p-4 shadow-2xl sm:p-5" data-payment-form>
                         @csrf
@@ -90,6 +98,7 @@
                     </form>
                     </div>
 
+                    {{-- E-wallet form: shows the admin's QR and account so the vendor can pay, then submit for review. --}}
                     @foreach ($paymentChannels as $paymentChannel)
                         <div class="fixed inset-0 z-50 hidden items-center justify-center overflow-y-auto bg-slate-950/70 p-5" data-payment-panel="{{ $paymentChannel->provider }}" data-payment-modal role="dialog" aria-modal="true" aria-labelledby="e-wallet-payment-form-title-{{ $paymentChannel->id }}">
                         <div class="my-auto w-full max-w-2xl">
@@ -123,6 +132,7 @@
                     @endforeach
                 </section>
             </div>
+            {{-- Final "Have you finished paying?" check before submitting. --}}
             <div id="payment-confirmation-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 p-5" role="dialog" aria-modal="true" aria-labelledby="payment-confirmation-title">
                 <div class="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-2xl">
                     <div class="mx-auto grid size-14 place-items-center rounded-full bg-emerald-100 text-2xl text-emerald-800" aria-hidden="true">✓</div>
@@ -142,6 +152,7 @@
                     </div>
                 </div>
             </div>
+            {{-- Page behaviour for the payment forms. --}}
             <script>
                 const paymentMethods = document.querySelectorAll('[data-payment-method]');
                 const paymentForms = document.querySelectorAll('[data-payment-form]');
@@ -152,11 +163,13 @@
                 const confirmPaymentSubmission = document.getElementById('confirm-payment-submission');
                 let activePaymentForm = null;
 
+                {{-- Close the final check pop-up. --}}
                 function closePaymentConfirmation() {
                     confirmationModal.classList.add('hidden');
                     confirmationModal.classList.remove('flex');
                 }
 
+                {{-- On submit, show the final check pop-up with the bill, amount and method first. --}}
                 paymentForms.forEach((paymentForm) => paymentForm.addEventListener('submit', (event) => {
                     event.preventDefault();
 
@@ -262,6 +275,7 @@
                     }
                 }
 
+                {{-- Show the form for the chosen payment method and clear the others. --}}
                 function updatePaymentMethod() {
                     const selectedMethod = document.querySelector('[data-payment-method]:checked').value;
 
@@ -276,9 +290,11 @@
                     });
                 }
 
+                {{-- Choosing a method opens its form. --}}
                 paymentMethods.forEach((method) => method.addEventListener('click', () => {
                     updatePaymentMethod();
                 }));
+                {{-- Close buttons and clicking outside a form close it. --}}
                 closePaymentFormButtons.forEach((button) => button.addEventListener('click', () => {
                     const paymentModal = button.closest('[data-payment-modal]');
 
@@ -291,6 +307,7 @@
                         paymentModal.classList.remove('flex');
                     }
                 }));
+                {{-- Keep the amount limit, date and cash summary up to date as the vendor types. --}}
                 paymentForms.forEach((paymentForm) => {
                     paymentForm.querySelector('[data-bill-select]').addEventListener('change', () => {
                         updatePaymentLimit(paymentForm);

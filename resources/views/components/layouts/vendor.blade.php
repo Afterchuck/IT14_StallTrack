@@ -11,12 +11,14 @@
 </head>
 <body class="vendor-portal min-h-screen bg-[#f7f9fc] font-[Arial,Helvetica,sans-serif] text-slate-800">
     <div class="flex min-h-screen flex-col md:flex-row">
+        {{-- Side menu for larger screens. --}}
         <aside class="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
             <a class="flex items-center gap-3 border-b border-slate-100 px-5 py-5 text-slate-900 no-underline" href="{{ route('vendor.dashboard') }}">
                 <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-800 text-white"><svg class="size-5 fill-none stroke-current stroke-[1.8]" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 4l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1zM8 10h8" /></svg></span>
                 <span><strong class="block text-base font-bold tracking-tight">StallTrack</strong><small class="mt-0.5 block text-[9px] font-medium uppercase tracking-[.12em] text-slate-400">Vendor Portal</small></span>
             </a>
 
+            {{-- Vendor menu; the current page is highlighted. --}}
             <nav class="grid gap-1 px-4 py-5" aria-label="Vendor navigation">
                 @foreach ([
                     ['overview', 'Overview', route('vendor.dashboard'), 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
@@ -43,6 +45,7 @@
             </nav>
 
             <div class="mt-auto border-t border-slate-100 px-4 py-4">
+                {{-- Log out button. --}}
                 <form class="m-0" method="POST" action="{{ route('logout') }}">
                     @csrf
                     <button class="flex w-full cursor-pointer items-center gap-3 rounded-md border-0 bg-transparent px-3 py-3 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900" type="submit">
@@ -69,7 +72,9 @@
             </div>
         </aside>
 
+        {{-- Main area. --}}
         <main class="min-w-0 flex-1 overflow-x-hidden">
+            {{-- Top bar with the notifications bell. --}}
             <header class="flex min-h-16 flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:items-center sm:px-5 md:px-8">
                 <strong class="w-full text-base font-bold text-slate-900 sm:w-auto">
                     {{ $title }}
@@ -93,6 +98,7 @@
                                 <span class="text-xs text-slate-500">{{ $unreadNotificationCount }} unread</span>
                             </div>
                             <div class="max-h-96 overflow-y-auto">
+                                {{-- Each notification opens its related page. --}}
                                 @forelse ($latestVendorNotifications as $notification)
                                     <form method="POST" action="{{ route('vendor.notifications.read', $notification->id) }}" class="border-b border-slate-100 last:border-b-0">
                                         @csrf
@@ -129,6 +135,7 @@
                 <button class="min-h-11 cursor-pointer rounded-md px-3 py-2 text-sm font-semibold text-[#087e69] hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-700" type="submit">Sign out</button>
             </form>
 
+            {{-- Menu shown on phones. --}}
             <nav class="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2 [scrollbar-width:thin] md:hidden" aria-label="Mobile vendor navigation">
                 @foreach ([['overview', 'Overview', route('vendor.dashboard')], ['stall', 'My stall', route('vendor.stall')], ['payments', 'Payments', route('vendor.payments')], ['notifications', 'Notices', route('vendor.notifications')], ['support', 'Help & Support', route('vendor.support')]] as [$key, $label, $url])
                     <a @class([
@@ -139,6 +146,7 @@
                 @endforeach
             </nav>
 
+            {{-- Automatic Back link on sub-pages. --}}
             @php
                 $vendorBackLink = match (request()->route()?->getName()) {
                     'vendor.payment.create', 'vendor.payment.submitted', 'vendor.payment.receipt', 'vendor.bills.show' => ['href' => route('vendor.payments'), 'label' => 'Back to payments'],
@@ -153,13 +161,16 @@
 
             {{ $slot }}
 
+            {{-- Footer. --}}
             <footer class="border-t border-slate-200 bg-white px-4 py-4 text-[10px] text-slate-400 md:px-8">
                 Version {{ config('app.commit') }}
             </footer>
         </main>
     </div>
 
+    {{-- Receipt pop-up after a payment. --}}
     @include('receipts.partials.vendor-popup')
+    {{-- Close the open drop-down menus when clicking elsewhere. --}}
     <script>
         document.addEventListener('click', (event) => {
             const menu = document.getElementById('vendor-notification-menu');

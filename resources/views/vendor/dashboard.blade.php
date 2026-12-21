@@ -1,4 +1,5 @@
 <x-layouts.vendor title="Vendor Dashboard">
+    {{-- Prepare the greeting, balance and latest payments. --}}
     @php
         $vendorPayments = $payments ?? collect();
         $firstName = auth()->user()->first_name;
@@ -11,6 +12,7 @@
             {{ $vendor?->stall_number ?: 'STALL PENDING ASSIGNMENT' }} · MUNICIPAL MARKET
         </p>
 
+        {{-- Greeting. --}}
         <section class="mb-8 mt-2 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end sm:gap-5">
             <div>
                 <h1 class="m-0 text-[28px] font-bold tracking-[-.03em] text-slate-900">Good day, {{ $firstName }}</h1>
@@ -19,10 +21,12 @@
             <a class="hidden shrink-0 text-xs font-semibold text-emerald-700 no-underline hover:underline sm:block" href="{{ route('vendor.stall') }}">View lease details →</a>
         </section>
 
+        {{-- Success message. --}}
         @if (session('success'))
             <div class="mb-5 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">{{ session('success') }}</div>
         @endif
 
+        {{-- Summary cards for the vendor's account. --}}
         <section class="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Account summary">
             <article class="border border-slate-200 bg-white px-5 py-4">
                 <span class="block text-[10px] font-semibold uppercase tracking-[.1em] text-slate-500">Current balance</span>
@@ -46,6 +50,7 @@
             </article>
         </section>
 
+        {{-- Reminder banner when rent is due or overdue. --}}
         @if ($nextDueBill)
             <section class="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-md border border-amber-200 bg-amber-50 px-5 py-4" role="status">
                 <div>
@@ -60,6 +65,7 @@
         @endif
 
         <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_280px]">
+            {{-- Latest four payments. --}}
             <section class="border border-slate-200 bg-white p-5" id="payments">
                 <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -96,6 +102,7 @@
                 <a class="mt-4 inline-block text-xs font-semibold text-emerald-700 no-underline hover:underline" href="{{ route('vendor.payments') }}">View all payments →</a>
             </section>
 
+            {{-- Side panel: stall details and a permit reminder. --}}
             <aside class="grid content-start gap-5">
                 <section class="border border-slate-200 bg-white p-5" id="lease">
                     <span class="text-[10px] font-semibold uppercase tracking-[.1em] text-emerald-700">My stall</span>
@@ -122,6 +129,7 @@
             </aside>
         </div>
 
+        {{-- Market announcements from the admin. --}}
         <section class="mt-8 grid gap-3" aria-labelledby="announcements-heading">
             <h2 id="announcements-heading" class="m-0 text-lg font-bold text-slate-900">Market announcements</h2>
             @forelse ($announcements as $announcement)

@@ -1,4 +1,5 @@
 <x-layouts.admin title="Payment Methods" active="payments">
+    {{-- Page heading with the Save Changes button (it submits the form below). --}}
     <section class="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div class="page-heading mb-0">
             <h1>Payment Methods</h1>
@@ -10,10 +11,12 @@
         </div>
     </section>
 
+    {{-- Success message after saving. --}}
     @if (session('success'))
         <div class="success-alert" role="status">{{ session('success') }}</div>
     @endif
 
+    {{-- Validation errors. --}}
     @if ($errors->any())
         <div class="form-alert" role="alert">
             <ul>
@@ -24,13 +27,16 @@
         </div>
     @endif
 
+    {{-- Settings form; enctype allows the QR image upload. --}}
     <form id="payment-methods-form" method="POST" action="{{ route('payment-methods.update') }}" enctype="multipart/form-data">
         @csrf
         @method('PUT')
 
         <div class="mb-5 grid gap-4 lg:grid-cols-2">
+            {{-- One card per payment channel (currently only E-Wallet). --}}
             @foreach ($channels as $provider => $channel)
                 <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                    {{-- Card header: channel name and the Enabled/Disabled switch. --}}
                     <header class="mb-4 flex items-start justify-between border-b border-slate-200 pb-4">
                         <div class="flex items-center gap-3">
                             <span class="grid size-10 place-items-center rounded-lg bg-emerald-50 text-lg font-bold text-emerald-700">
@@ -44,6 +50,7 @@
                             </div>
                         </div>
 
+                        {{-- The hidden "0" is sent when the switch is off, so the channel is saved as disabled. --}}
                         <label class="inline-flex cursor-pointer items-center gap-2" aria-label="Enable {{ $provider }}">
                             <span class="text-xs font-semibold text-slate-600" data-channel-state="{{ $provider }}">
                                 {{ $channel->is_enabled ? 'Enabled' : 'Disabled' }}
@@ -62,7 +69,9 @@
                     </header>
 
                     <div class="grid gap-4 sm:grid-cols-[160px_1fr]">
+                        {{-- QR column: preview, account details and the Upload QR button. --}}
                         <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-center">
+                            {{-- QR preview, or a placeholder when none is uploaded; resources/js/app.js swaps in a new image right away. --}}
                             <div class="mb-2 grid aspect-square place-items-center overflow-hidden rounded-md border border-slate-200 bg-white">
                                 <img
                                     class="{{ $channel->qr_path ? '' : 'hidden' }} h-full w-full object-contain"
@@ -75,6 +84,7 @@
                                 </span>
                             </div>
 
+                            {{-- Account name and number, updated live as the admin types. --}}
                             <p class="truncate text-xs font-semibold text-slate-700" data-preview-account="{{ $provider }}">
                                 {{ $channel->account_name ?: 'Account name' }}
                             </p>
@@ -82,6 +92,7 @@
                                 {{ $channel->receiving_number ?: 'Receiving number' }}
                             </p>
 
+                            {{-- Upload QR button (the file input itself is hidden). --}}
                             <label class="mt-2 inline-flex cursor-pointer items-center rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
                                 Upload QR
                                 <input
@@ -93,12 +104,15 @@
                                 >
                             </label>
 
+                            {{-- Note that a QR is already saved. --}}
                             @if ($channel->qr_path)
                                 <span class="mt-1 block text-[10px] text-slate-500">Current QR saved</span>
                             @endif
                         </div>
 
+                        {{-- Account details vendors see when paying. --}}
                         <div class="space-y-3">
+                            {{-- Account or merchant name. --}}
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-slate-700" for="{{ strtolower($provider) }}-account">
                                     Account / Merchant Name
@@ -113,6 +127,7 @@
                                 >
                             </div>
 
+                            {{-- Receiving number. --}}
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-slate-700" for="{{ strtolower($provider) }}-number">
                                     {{ $provider }} Receiving Number
@@ -127,6 +142,7 @@
                                 >
                             </div>
 
+                            {{-- Payment instructions shown to vendors. --}}
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-slate-700" for="{{ strtolower($provider) }}-instructions">
                                     Vendor Payment Instructions
@@ -146,6 +162,7 @@
         </div>
     </form>
 
+    {{-- Preview of the channels vendors can currently pay with. --}}
     <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <header class="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -155,6 +172,7 @@
         </header>
 
         <div class="grid gap-3 sm:grid-cols-2">
+            {{-- One card per enabled channel, with a Copy Number button. --}}
             @foreach ($channels as $provider => $channel)
                 <article
                     class="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3"

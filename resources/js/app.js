@@ -1,4 +1,5 @@
 //
+// Receipt download addresses that are converted to PNG, and the 5 MB upload limit they must stay under.
 const receiptDownloadPath = /^\/(vendor-payments\/\d+\/receipt|payment-receipts\/\d+)\/download$/;
 const maxReceiptBytes = 5 * 1024 * 1024;
 
@@ -81,7 +82,9 @@ document.addEventListener('click', async (event) => {
     }
 });
 
+// Page features that run on every page once it has loaded.
 document.addEventListener('DOMContentLoaded', () => {
+    // Payment Methods: the Enabled/Disabled switch updates its label and the vendor preview card.
     document.querySelectorAll('[data-channel-toggle]').forEach((toggle) => {
         toggle.addEventListener('change', () => {
             const provider = toggle.dataset.channelToggle;
@@ -98,6 +101,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // Payment Methods: typing the account name or number updates the previews live.
     document.querySelectorAll('[data-account-input], [data-number-input]').forEach((input) => {
         input.addEventListener('input', () => {
             const provider = input.dataset.accountInput || input.dataset.numberInput;
@@ -110,6 +114,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // Payment Methods: show the chosen QR image right away, before saving.
     document.querySelectorAll('[data-qr-upload]').forEach((input) => {
         input.addEventListener('change', () => {
             const file = input.files?.[0];
@@ -126,6 +131,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // Payment Methods: Copy Number copies the receiving number.
     document.querySelectorAll('[data-copy-number]').forEach((button) => {
         button.addEventListener('click', async () => {
             const number = document.querySelector(`[data-preview-number="${button.dataset.copyNumber}"]`)?.textContent?.trim();
@@ -143,6 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // Export a table on the page as a CSV file.
     document.querySelectorAll('[data-export-table]').forEach((button) => {
         button.addEventListener('click', () => {
             const table = document.getElementById(button.dataset.exportTable);
@@ -164,6 +171,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // Reports page: draw the collections chart from the daily totals, by week, month or year.
     const reportChart = document.querySelector('[data-report-chart]');
 
     if (reportChart) {
@@ -178,6 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const formatter = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
         let activePeriod = 'month';
 
+        // Date helpers for grouping payments into periods.
         const formatDate = (date) => {
             const year = date.getFullYear();
             const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -212,6 +221,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return String(date.getFullYear());
         };
 
+        // Draw the bars and update the totals for the chosen period and dates.
         const renderReportChart = () => {
             const today = new Date();
             const defaultFrom = periodStart(activePeriod, today);
@@ -295,6 +305,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         };
 
+        // Period buttons switch the chart grouping.
         periodButtons.forEach((button) => {
             button.addEventListener('click', () => {
                 activePeriod = button.dataset.reportPeriod;
@@ -321,10 +332,12 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
 
+        // Redraw when the date range changes, and draw once on load.
         [fromInput, toInput].forEach((input) => input?.addEventListener('change', renderReportChart));
         renderReportChart();
     }
 
+    // Mobile number fields accept digits only.
     document.querySelectorAll('input[name="mobile_number"]').forEach((input) => {
         const keepDigitsOnly = () => {
             input.value = input.value.replace(/\D/g, '').slice(0, 10);
@@ -334,6 +347,7 @@ document.addEventListener('DOMContentLoaded', () => {
         keepDigitsOnly();
     });
 
+    // Show/hide password buttons.
     document.querySelectorAll('.password-toggle').forEach((button) => {
         button.addEventListener('click', () => {
             const input = document.getElementById(button.dataset.target);

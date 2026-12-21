@@ -5,6 +5,9 @@ namespace App\Notifications;
 use App\Models\Payment;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Tells the vendor that a recorded payment was reversed.
+ */
 class PaymentReversed extends Notification
 {
     public function __construct(public Payment $payment) {}

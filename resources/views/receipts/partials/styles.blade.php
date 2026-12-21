@@ -1,3 +1,4 @@
+{{-- Styles shared by every receipt layout (page, pop-up, PDF and image). --}}
 <style>
     .receipt-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 auto 10px; max-width: 440px; }
     .receipt-back-row { display: flex; justify-content: flex-start; margin: 0 auto 16px; max-width: 1216px; }

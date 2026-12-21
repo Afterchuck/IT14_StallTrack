@@ -1,4 +1,5 @@
 <x-layouts.auth title="Create an account">
+    {{-- Top bar with the logo. --}}
     <header class="flex min-h-16 items-center justify-between border-y border-[#dbe5f3] bg-white px-10 max-[520px]:px-[18px]">
         <a class="flex items-center gap-2.5 text-base text-[#17243a] no-underline" href="{{ route('login') }}">
             <span class="grid size-[30px] place-items-center rounded bg-[#007d5a] text-[17px] text-white">
@@ -19,6 +20,7 @@
         </p>
     </header>
 
+    {{-- Registration form area. --}}
     <main class="mx-auto my-7 mb-9 w-full max-w-[500px] rounded-[6px] border border-[#d6e1ef] bg-white px-[30px] pt-8 pb-[26px] shadow-[0_2px_7px_rgba(15,28,46,.03)] max-[520px]:my-5 max-[520px]:mb-[30px] max-[520px]:mx-4 max-[520px]:w-auto max-[520px]:px-[22px] max-[520px]:pt-7 max-[520px]:pb-6">
         <div class="mx-auto mb-[14px] grid size-10 place-items-center rounded-[5px] bg-[#007d5a] text-[21px] text-white">
             ▣
@@ -30,12 +32,14 @@
             Enter your details to get started with StallTrack
         </p>
 
+        {{-- Validation errors. --}}
         @if ($errors->any())
             <div class="rounded border border-[#f0caca] bg-[#fff5f5] px-3 py-2.5 text-[13px] text-[#a03333]" role="alert">
                 Please correct the highlighted fields and try again.
             </div>
         @endif
 
+        {{-- Registration form; new accounts wait for admin approval. --}}
         <form method="POST" action="{{ route('register.store') }}" class="grid gap-[17px]">
             @csrf
 
@@ -44,6 +48,7 @@
             </p>
 
             <div class="grid grid-cols-2 gap-3 max-[520px]:grid-cols-1">
+                {{-- First and last name. --}}
                 @foreach ([['first_name', 'First Name', 'Maria Clara'], ['last_name', 'Last Name', 'Del Rosario']] as [$id, $label, $placeholder])
                     <div class="grid gap-[6px]">
                         <label class="text-xs font-bold text-[#455269]" for="{{ $id }}">
@@ -57,6 +62,7 @@
                 @endforeach
             </div>
 
+            {{-- Email, mobile number and password fields. --}}
             @foreach ([
                 ['email', 'Email Address', 'email', 'you@example.com'],
                 ['mobile_number', 'Mobile Number', 'tel', '9171234567'],
@@ -67,6 +73,7 @@
                     <label class="text-xs font-bold text-[#455269]" for="{{ $id }}">
                         {{ $label }}
                     </label>
+                        {{-- Password fields have a show/hide button. --}}
                         @if ($id === 'password' || $id === 'password_confirmation')
                             <div class="relative">
                                 <input
@@ -90,6 +97,7 @@
                                     Show
                                 </button>
                             </div>
+                        {{-- Mobile number with a fixed +63 prefix. --}}
                         @elseif ($id === 'mobile_number')
                             <div class="flex h-11 items-center rounded-[5px] border @error($id) border-[#a03333] @else border-[#dfe7f3] @enderror bg-[#f2f6fe] px-3 text-sm text-[#172033] focus-within:border-[#007d5a] focus-within:bg-white focus-within:ring-3 focus-within:ring-[#007d5a]/12">
                                 <span class="mr-2 border-r border-[#dfe7f3] pr-2 text-[#687587]">+63</span>

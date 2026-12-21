@@ -5,6 +5,9 @@ namespace App\Notifications;
 use App\Models\Payment;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Tells collectors that a vendor chose to pay in cash and is waiting for collection.
+ */
 class CashPaymentSelected extends Notification
 {
     public function __construct(public Payment $payment) {}

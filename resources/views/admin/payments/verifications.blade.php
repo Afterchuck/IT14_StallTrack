@@ -1,4 +1,5 @@
 <x-layouts.admin title="Vendor Payment Review" active="payments">
+    {{-- Labels and counts for the method and status tabs. --}}
     @php
         $isCash = $methodFilter === 'cash';
         $statusTabs = $isCash
@@ -20,11 +21,13 @@
         ];
     @endphp
 
+    {{-- Page heading: this queue holds submissions, not unpaid bills. --}}
     <section class="page-heading">
         <h1>Vendor payment review</h1>
         <p>This queue shows payment submissions awaiting review, not unpaid bills. A submission does not reduce a bill balance until it is approved or confirmed. If another payment has already cleared the bill, reject the stale submission instead of approving it.</p>
     </section>
 
+    {{-- Success and error messages. --}}
     @if (session('success'))
         <div class="success-alert" role="status">{{ session('success') }}</div>
     @endif
@@ -33,6 +36,7 @@
         <div class="form-alert" role="alert"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
     @endif
 
+    {{-- Review queue. --}}
     <section class="vendor-directory-card p-5">
         <div class="panel-title">
             <div>
@@ -41,6 +45,7 @@
             </div>
         </div>
 
+        {{-- E-Wallet / Cash tabs, with how many are waiting in each. --}}
         <nav class="mb-3 flex flex-wrap gap-2" aria-label="Payment method">
             @foreach (['e-wallet' => 'E-Wallet', 'cash' => 'Cash'] as $methodKey => $methodLabel)
                 <a href="{{ route('payments.verifications', ['method' => $methodKey]) }}"
@@ -56,6 +61,7 @@
             @endforeach
         </nav>
 
+        {{-- Status tabs: pending, approved, rejected. --}}
         <nav class="mb-4 flex flex-wrap gap-2" aria-label="Submission status">
             @foreach ($statusTabs as $key => $tab)
                 <a href="{{ route('payments.verifications', array_filter(['method' => $methodFilter, 'status' => $key, 'q' => request('q')])) }}"
@@ -70,6 +76,7 @@
             @endforeach
         </nav>
 
+        {{-- Search by vendor, account, reference or receipt number. --}}
         <form method="GET" action="{{ route('payments.verifications') }}" class="mb-5 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
             <input type="hidden" name="method" value="{{ $methodFilter }}">
             <input type="hidden" name="status" value="{{ $statusFilter }}">
@@ -79,7 +86,9 @@
         </form>
 
         <div class="grid gap-5">
+            {{-- One card per submission. --}}
             @forelse ($payments as $payment)
+                {{-- Bill and balance details used to decide which buttons to show. --}}
                 @php
                     $bill = $payment->bill ?? $payment->submissionBill;
                     $stallNumber = $bill?->stall_number ?? $payment->vendor?->stall_number;
@@ -98,6 +107,7 @@
                                 <span class="rounded-full px-3 py-1 text-xs font-semibold {{ $badgeClasses }}">{{ $badgeLabel }}</span>
                             </div>
 
+                            {{-- Submission details: amount, reference, bill and review history. --}}
                             <dl class="mt-5 grid gap-3 text-sm sm:grid-cols-2">
                                 <div class="rounded-md bg-slate-50 p-3"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">StallTrack reference</dt><dd class="mt-1 break-all font-bold text-slate-900">{{ $payment->stalltrack_reference }}</dd></div>
                                 @if (! $isCash && $payment->reference_number)
@@ -128,12 +138,15 @@
                                 @endif
                             </dl>
 
+                            {{-- Reason shown for rejected submissions. --}}
                             @if ($payment->status === \App\Models\Payment::STATUS_REJECTED && $payment->rejection_reason)
                                 <p class="mb-0 mt-4 rounded-md bg-rose-50 p-3 text-sm text-rose-800"><strong>Rejection reason:</strong> {{ $payment->rejection_reason }}</p>
                             @endif
 
+                            {{-- Cash requests: confirm the cash was received, or reject. --}}
                             @if ($isPending && $isCash)
                                 <div class="mt-5 grid gap-3 sm:grid-cols-2">
+                                    {{-- Cannot confirm when the bill no longer has enough balance. --}}
                                     @if ($billBalanceTooLow)
                                         <div class="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
                                             This request is PHP {{ number_format((float) $payment->amount, 2) }}, but the linked bill has only PHP {{ number_format((float) $bill->balance, 2) }} remaining. Reject it if the bill was paid through another payment.
@@ -151,6 +164,7 @@
                                             <button class="app-btn-primary mt-3 w-full sm:w-auto" type="submit">Confirm cash received</button>
                                         </form>
                                     @endif
+                                    {{-- Reject with a reason the vendor will see. --}}
                                     <form method="POST" action="{{ route('payments.verifications.reject', $payment) }}" class="rounded-md border border-rose-200 bg-rose-50 p-3">
                                         @csrf
                                         @method('PATCH')
@@ -160,8 +174,10 @@
                                 </div>
                             @endif
 
+                            {{-- E-wallet submissions: approve after checking, or reject. --}}
                             @if ($isPending && ! $isCash)
                                 <div class="mt-5 grid gap-3 sm:grid-cols-2">
+                                    {{-- Cannot approve without a reference number or when the balance is too low. --}}
                                     @if (blank($payment->reference_number) || $billBalanceTooLow)
                                         <div class="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
                                             @if (blank($payment->reference_number))
@@ -171,6 +187,7 @@
                                             @endif
                                         </div>
                                     @else
+                                        {{-- Approve form; the admin must tick that the account details were checked. --}}
                                         <form method="POST" action="{{ route('payments.verifications.verify', $payment) }}" class="rounded-md border border-emerald-200 bg-emerald-50 p-3">
                                             @csrf
                                             @method('PATCH')
@@ -184,6 +201,7 @@
                                             <button class="app-btn-primary mt-3 w-full" type="submit">Approve payment</button>
                                         </form>
                                     @endif
+                                    {{-- Reject with a reason the vendor will see. --}}
                                     <form method="POST" action="{{ route('payments.verifications.reject', $payment) }}" class="rounded-md border border-rose-200 bg-rose-50 p-3">
                                         @csrf
                                         @method('PATCH')
@@ -194,6 +212,7 @@
                             @endif
                         </div>
 
+                        {{-- E-wallet only: the receipt image the vendor uploaded. --}}
                         @unless ($isCash)
                             <aside class="rounded-lg border border-slate-200 bg-slate-50 p-3">
                                 <p class="m-0 text-xs font-semibold uppercase tracking-wide text-slate-500">Uploaded receipt</p>
@@ -208,6 +227,7 @@
                         @endunless
                     </div>
                 </article>
+            {{-- Message when the queue is empty. --}}
             @empty
                 <p class="py-8 text-center text-sm text-slate-500">No {{ strtolower($statusTabs[$statusFilter]['label']) }} {{ $isCash ? 'cash payment requests' : 'e-wallet submissions' }} match this search.</p>
             @endforelse

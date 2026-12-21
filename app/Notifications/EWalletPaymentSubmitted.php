@@ -5,6 +5,9 @@ namespace App\Notifications;
 use App\Models\Payment;
 use Illuminate\Notifications\Notification;
 
+/**
+ * Notice that a vendor submitted an e-wallet payment for review.
+ */
 class EWalletPaymentSubmitted extends Notification
 {
     public function __construct(public Payment $payment) {}

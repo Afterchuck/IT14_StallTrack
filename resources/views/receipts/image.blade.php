@@ -71,6 +71,7 @@
     <rect x="{{ $isOfficial ? 293 : 267 }}" y="260" width="{{ $isOfficial ? 214 : 266 }}" height="34" rx="17" fill="{{ $isOfficial ? '#d1fae5' : '#fef3c7' }}"/>
     <text x="400" y="282" text-anchor="middle" fill="{{ $isOfficial ? '#065f46' : '#92400e' }}" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="800" letter-spacing="1">{{ $statusLabel }}</text>
 
+    {{-- One shaded row per receipt detail. --}}
     @foreach ($rows as $index => [$label, $value])
         <g transform="translate(0 {{ $rowStart + ($index * $rowHeight) }})">
             <rect x="54" y="-28" width="692" height="48" rx="6" fill="{{ $index % 2 === 0 ? '#f8fafc' : '#ffffff' }}"/>

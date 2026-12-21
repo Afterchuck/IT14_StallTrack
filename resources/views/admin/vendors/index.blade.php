@@ -1,4 +1,5 @@
 <x-layouts.admin title="Vendor Management" active="vendors">
+    {{-- Page heading. --}}
     <section class="page-heading">
         <div class="flex items-start gap-4">
             <div class="size-12 rounded-xl bg-emerald-700 flex items-center justify-center text-white shrink-0 shadow-sm">
@@ -11,6 +12,7 @@
         </div>
     </section>
 
+    {{-- Success, error, import and validation messages. --}}
     @if (session('success'))
         <div class="success-alert">{{ session('success') }}</div>
     @endif
@@ -24,6 +26,7 @@
         <div class="form-alert" role="alert">{{ $errors->first() }}</div>
     @endif
 
+    {{-- Summary cards: registered, active, pending and monthly rent. --}}
     <section class="vendor-summary-grid">
         <article><small>Registered vendors</small><strong>{{ $registeredVendors }}</strong></article>
         <article><small>Active vendors</small><strong>{{ $activeVendors }}</strong></article>
@@ -36,6 +39,7 @@
             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
             + Add Vendor
         </button>
+        {{-- Hidden CSV import form, started by the Import button. --}}
         <form id="vendorImportForm" class="flex flex-wrap items-center gap-2" method="POST" action="{{ route('vendors.import') }}" enctype="multipart/form-data">
             @csrf
             <button class="vendor-secondary-action inline-flex items-center gap-1.5" type="button" onclick="document.getElementById('vendorImportFile').click()">
@@ -48,6 +52,7 @@
         <p class="basis-full text-xs text-slate-500">CSV columns: first_name, last_name, email, mobile_number (10 digits after +63). Imported accounts will be asked to create a password when they first sign in.</p>
     </div>
 
+    {{-- Search and contract filter; results update without reloading the page. --}}
     <form id="vendorFilterForm" class="vendor-filter-bar mt-5" method="GET" action="{{ route('vendors.index') }}" role="search">
         <label class="vendor-search-control">
             <input name="search" type="search" maxlength="100" value="{{ request('search') }}" placeholder="Search vendor, stall, or section" aria-label="Search vendor, stall, or section" autocomplete="off">
@@ -63,11 +68,13 @@
         <small id="vendorResultCount" role="status">{{ $vendors->total() }} {{ Str::plural('vendor', $vendors->total()) }} found</small>
     </form>
 
+    {{-- Vendor list; the script swaps this section when searching. --}}
     <section id="vendorDirectory" class="vendor-directory-card">
         <div class="vendor-directory-scroll">
             <table class="vendor-directory-table">
                 <thead><tr><th>Vendor</th><th>Contact</th><th>Stall</th><th>Section</th><th>Rate</th><th>Status</th><th>Actions</th></tr></thead>
                 <tbody>
+                    {{-- One row per vendor. --}}
                     @forelse ($vendors as $vendor)
                         <tr>
                             <td>
@@ -83,6 +90,7 @@
                             <td>{{ $vendor->market_section ?: 'Not assigned' }}</td>
                             <td>{{ $vendor->monthly_rent ? '₱'.number_format((float) $vendor->monthly_rent, 2) : 'Not set' }}</td>
                             <td>
+                                {{-- Account status drop-down for vendors with a login: Pending, Active (approved) or Not approved. --}}
                                 @if ($vendor->user?->role === 'vendor')
                                     @php($isInactive = $vendor->approval_status === 'Approved' && $vendor->status === 'Inactive')
                                     <form method="POST" action="{{ route('vendors.approval.update', $vendor) }}" class="flex items-center gap-1.5" data-approval-form data-vendor-name="{{ $vendor->name }}">
@@ -98,6 +106,7 @@
                                         </select>
                                         <noscript><button class="vendor-secondary-action" type="submit">Save</button></noscript>
                                     </form>
+                                {{-- Imported or added vendors without a login. --}}
                                 @else
                                     <span class="vendor-status-pill {{ $vendor->status === 'Active' ? 'active' : 'pending' }}">{{ $vendor->status }}</span>
                                 @endif
@@ -122,6 +131,7 @@
                                     >
                                         <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                                     </button>
+                                    {{-- Delete is only allowed for vendors with no stall or history. --}}
                                     @if ($vendor->stall_number === null && $vendor->rentals_count === 0 && $vendor->payments_count === 0 && $vendor->bills_count === 0)
                                         <button type="button"
                                             class="inline-flex size-8 items-center justify-center rounded border border-rose-200 bg-white text-rose-700 transition hover:bg-rose-50"
@@ -139,6 +149,7 @@
                                 </div>
                             </td>
                         </tr>
+                    {{-- Message when no vendors match. --}}
                     @empty
                         <tr><td colspan="7">No vendor records found.</td></tr>
                     @endforelse
@@ -148,6 +159,7 @@
         <div class="vendor-directory-footer">{{ $vendors->links() }}</div>
     </section>
 
+    {{-- Add vendor pop-up, step 1: enter details. --}}
     <div id="addVendorModal" class="app-modal-overlay {{ $errors->any() && old('_form') === 'add_vendor_modal' ? '' : 'hidden' }}" role="dialog" aria-modal="true" aria-labelledby="addVendorTitle">
         <div class="app-modal-panel">
             <div class="app-modal-header">
@@ -191,6 +203,7 @@
         </div>
     </div>
 
+    {{-- Add vendor pop-up, step 2: review and confirm. --}}
     <div id="confirmVendorModal" class="app-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirmVendorTitle">
         <div class="app-modal-panel max-w-lg">
             <div class="app-modal-header">
@@ -222,6 +235,7 @@
         </div>
     </div>
 
+    {{-- Edit vendor pop-up; the form address is filled in for the chosen vendor. --}}
     <div id="editVendorModal" class="app-modal-overlay {{ $errors->any() && old('_form') === 'edit_vendor_modal' ? '' : 'hidden' }}" role="dialog" aria-modal="true" aria-labelledby="editVendorTitle"
         data-old-vendor-id="{{ old('_vendor_id') }}"
         data-old-first-name="{{ old('first_name') }}"
@@ -299,6 +313,7 @@
         </div>
     </div>
 
+    {{-- Delete confirmation pop-up. --}}
     <div id="deleteVendorModal" class="app-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="deleteVendorTitle">
         <div class="app-modal-panel max-w-md">
             <div class="app-modal-header">
@@ -332,7 +347,9 @@
     </div>
 
     {{-- INTERACTIVE MODAL SCRIPTS --}}
+    {{-- Page behaviour for the pop-ups, live search and status changes. --}}
     <script>
+        {{-- Open or close a pop-up by its id. --}}
         function openModal(modalId) {
             document.getElementById(modalId)?.classList.remove('hidden');
         }
@@ -341,6 +358,7 @@
             document.getElementById(modalId)?.classList.add('hidden');
         }
 
+        {{-- Check the add form, then show its details in the review step. --}}
         function reviewNewVendor() {
             const form = document.getElementById('addVendorForm');
             if (!form.checkValidity()) {
@@ -357,11 +375,13 @@
             openModal('confirmVendorModal');
         }
 
+        {{-- Go back from the review step to edit. --}}
         function backToNewVendor() {
             closeModal('confirmVendorModal');
             openModal('addVendorModal');
         }
 
+        {{-- Enable the Confirm button only after the box is ticked. --}}
         function toggleVendorSubmitButton() {
             const isConfirmed = document.getElementById('cv_agree_checkbox').checked;
             const submitButton = document.getElementById('cv_submit_btn');
@@ -370,6 +390,7 @@
             submitButton.classList.toggle('cursor-not-allowed', !isConfirmed);
         }
 
+        {{-- Fill the edit pop-up with the chosen vendor's details. --}}
         function openEditVendorModal(button) {
             const modal = document.getElementById('editVendorModal');
             const form = document.getElementById('editVendorForm');
@@ -395,6 +416,7 @@
             openModal('editVendorModal');
         }
 
+        {{-- Live search: load matching vendors in the background and replace the list. --}}
         document.addEventListener('DOMContentLoaded', function () {
             const directory = document.getElementById('vendorDirectory');
             const filterForm = document.getElementById('vendorFilterForm');
@@ -430,6 +452,7 @@
                 }
             }
 
+            {{-- Build the search address from the filters and load the results. --}}
             function searchVendors() {
                 const url = new URL(filterForm.action);
                 new FormData(filterForm).forEach(function (value, name) {
@@ -445,6 +468,7 @@
                 searchTimer = setTimeout(searchVendors, 300);
             });
             filterForm.elements.contract_status.addEventListener('change', searchVendors);
+            {{-- Searching and resetting without a full page reload. --}}
             filterForm.addEventListener('submit', function (event) {
                 event.preventDefault();
                 searchVendors();
@@ -457,11 +481,13 @@
             });
 
             // Leaving the page cancels a search in progress, so it cannot redirect over the new page.
+            {{-- Cancel an unfinished search when leaving the page. --}}
             window.addEventListener('beforeunload', function () {
                 clearTimeout(searchTimer);
                 activeRequest?.abort();
             });
 
+            {{-- Ask before changing an active vendor's status; then save it. --}}
             directory.addEventListener('change', function (event) {
                 const statusSelect = event.target.closest('[data-approval-form] select');
                 if (!statusSelect || statusSelect.value === '') {
@@ -479,6 +505,7 @@
                 form.submit();
             });
 
+            {{-- Delete buttons and page links inside the list. --}}
             directory.addEventListener('click', function (event) {
                 const deleteButton = event.target.closest('[data-delete-url]');
                 if (deleteButton) {
@@ -496,6 +523,7 @@
                 }
             });
 
+            {{-- Reopen the edit pop-up after a failed save. --}}
             const editModal = document.getElementById('editVendorModal');
             if (editModal.dataset.oldVendorId) {
                 const editButton = Array.from(document.querySelectorAll('[data-vendor-id]'))

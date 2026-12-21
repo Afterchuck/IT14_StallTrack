@@ -9,13 +9,20 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 
+/**
+ * "php artisan security:check": read-only checklist of production security settings.
+ */
 #[Signature('security:check')]
 #[Description('Read-only deployment security checks; does not replace a penetration test or dependency audit')]
 class SecurityCheck extends Command
 {
+    /**
+     * Run each check, print PASS or FAIL, and return failure if any check fails.
+     */
     public function handle(): int
     {
         $failures = 0;
+        // Settings that must be true on a production server.
         $checks = [
             'APP_ENV is production' => app()->isProduction(),
             'Debug output is disabled' => ! config('app.debug'),
@@ -29,6 +36,7 @@ class SecurityCheck extends Command
             'Vite development hot file is absent' => ! is_file(public_path('hot')),
             'No vendor ID photos remain on the public disk' => Storage::disk('public')->allFiles('vendor-photos') === [],
         ];
+        // Print each result and count the failures.
         foreach ($checks as $label => $passed) {
             if ($passed) {
                 $this->info('PASS: '.$label);
@@ -37,6 +45,7 @@ class SecurityCheck extends Command
                 $failures++;
             }
         }
+        // Make sure no admin still uses a known demo password.
         try {
             $unsafeAdmin = User::where('role', 'admin')->get(['password'])->contains(function (User $user): bool {
                 return Hash::check('admin123', $user->password) || Hash::check('password', $user->password);
@@ -49,6 +58,7 @@ class SecurityCheck extends Command
             $this->error('FAIL: Could not verify administrator credentials against the configured database.');
             $failures++;
         }
+        // Reminders for checks this command cannot do by itself.
         $this->line('Also run composer audit and npm audit. Verify the web root is public/, HTTPS/proxies, backups, server permissions, and database access on the host.');
         $this->line('Registration is '.(config('security.registration_enabled') ? 'enabled: verify identities before assigning rentals.' : 'disabled.'));
         $this->line('Passing these checks is not a guarantee that the deployment is secure.');

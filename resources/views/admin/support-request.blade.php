@@ -1,13 +1,16 @@
 <x-layouts.admin title="Support request" active="notifications">
     <div class="mx-auto grid max-w-3xl gap-5">
+        {{-- Success message after replying. --}}
         @if (session('success'))
             <p role="status" class="rounded-md bg-emerald-50 p-4 text-emerald-800">{{ session('success') }}</p>
         @endif
+        {{-- Request details and the full conversation. --}}
         <section class="grid gap-3 rounded-md border border-slate-200 bg-white p-6">
             <p class="text-sm text-emerald-700">{{ $supportRequest->topic }} · {{ $supportRequest->status }}</p>
             <h1 class="break-words text-2xl font-bold">{{ $supportRequest->subject }}</h1>
             <p class="text-sm text-slate-500">{{ $supportRequest->vendor->name }} · Stall {{ $supportRequest->vendor->stall_number ?: 'unassigned' }} · {{ $supportRequest->created_at->format('M d, Y') }}</p>
             <div class="mt-2 grid gap-3">
+                {{-- Messages, styled differently for vendor and staff. --}}
                 @foreach ($supportRequest->messages as $message)
                     <div @class([
                         'max-w-[90%] rounded-md p-3 text-sm',
@@ -21,6 +24,7 @@
                 @endforeach
             </div>
         </section>
+        {{-- Reply form, which also updates the request status. --}}
         <form method="POST" action="{{ route('admin.support.update', $supportRequest) }}" class="grid gap-4 rounded-md border border-slate-200 bg-white p-6">
             @csrf
             @method('PATCH')
