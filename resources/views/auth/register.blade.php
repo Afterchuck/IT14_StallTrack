@@ -66,7 +66,7 @@
             @foreach ([
                 ['email', 'Email Address', 'email', 'you@example.com'],
                 ['mobile_number', 'Mobile Number', 'tel', '9171234567'],
-                ['password', 'Password (12+ characters)', 'password', 'Use a long, unique passphrase'],
+                ['password', 'Password (12 characters)', 'password', 'Use a long, unique passphrase'],
                 ['password_confirmation', 'Confirm Password', 'password', 'Confirm your password']
             ] as [$id, $label, $type, $placeholder])
                 <div class="grid gap-[6px]">
@@ -81,6 +81,7 @@
                                     id="{{ $id }}"
                                     name="{{ $id }}"
                                     type="password"
+                                    maxlength="12"
                                     value=""
                                     placeholder="{{ $placeholder }}"
                                     required

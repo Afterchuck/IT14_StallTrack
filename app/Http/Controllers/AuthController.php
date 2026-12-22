@@ -207,7 +207,7 @@ class AuthController extends Controller
             'last_name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email', 'unique:vendors,email'],
             'mobile_number' => ['required', 'string', 'digits:10'],
-            'password' => ['required', 'string', 'confirmed', Password::min(12), function (string $attribute, mixed $value, \Closure $fail): void {
+            'password' => ['required', 'string', 'max:12', 'confirmed', Password::min(12), function (string $attribute, mixed $value, \Closure $fail): void {
                 if (is_string($value) && strlen($value) > 72) {
                     $fail('The password must be no more than 72 bytes.');
                 }

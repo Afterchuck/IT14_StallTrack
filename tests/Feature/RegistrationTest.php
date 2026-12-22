@@ -73,8 +73,8 @@ class RegistrationTest extends TestCase
             'email' => 'admin@example.com',
             'mobile_number' => '9171234567',
             'role' => 'admin',
-            'password' => 'A-long-test-passphrase-123',
-            'password_confirmation' => 'A-long-test-passphrase-123',
+            'password' => 'Password1234',
+            'password_confirmation' => 'Password1234',
             'terms' => '1',
         ], $overrides);
     }
