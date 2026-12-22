@@ -255,8 +255,8 @@ class SecurityHardeningTest extends TestCase
     {
         return [
             'first_name' => 'New', 'last_name' => 'Vendor', 'email' => 'new@example.com',
-            'mobile_number' => '9171234567', 'password' => 'A-unique-long-passphrase-123',
-            'password_confirmation' => 'A-unique-long-passphrase-123', 'terms' => '1', 'role' => 'admin',
+            'mobile_number' => '9171234567', 'password' => 'password12345',
+            'password_confirmation' => 'password12345', 'terms' => '1', 'role' => 'admin',
         ];
     }
 

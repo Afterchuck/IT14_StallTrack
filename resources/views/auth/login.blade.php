@@ -22,7 +22,7 @@
                 </p>
                 <h2 class="text-4xl font-semibold leading-[1.12] tracking-[-.04em] lg:text-5xl">
                     Your market,<br>
-                    <span class="text-[#91dfb5]">in good order.</span>
+                    <span class="text-[#91dfb5]">In good order.</span>
                 </h2>
                 <p class="mt-5 max-w-sm text-sm leading-6 text-emerald-50/75">
                     Manage stalls, vendor accounts, and rental payments from one secure workspace.
