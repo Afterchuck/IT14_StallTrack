@@ -94,7 +94,7 @@
                                     aria-label="Show password"
                                     aria-pressed="false"
                                 >
-                                    Showss
+                                    Show
                                 </button>
                             </div>
                         {{-- Mobile number with a fixed +63 prefix. --}}

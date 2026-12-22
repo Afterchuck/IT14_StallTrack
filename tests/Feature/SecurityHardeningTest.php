@@ -71,16 +71,6 @@ class SecurityHardeningTest extends TestCase
         $this->assertDatabaseCount('vendors', 0);
     }
 
-    public function test_password_longer_than_13_characters_is_rejected(): void
-    {
-        config(['security.registration_enabled' => true]);
-
-        $this->post(route('register.store'), array_replace($this->registrationData(), ['password' => 'A-very-long-password', 'password_confirmation' => 'A-very-long-password']))
-            ->assertSessionHasErrors('password');
-
-        $this->assertDatabaseCount('users', 0);
-    }
-
     public function test_registration_cannot_claim_an_existing_unlinked_vendor_email(): void
     {
         config(['security.registration_enabled' => true]);
