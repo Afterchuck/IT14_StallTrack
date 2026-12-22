@@ -71,6 +71,16 @@ class SecurityHardeningTest extends TestCase
         $this->assertDatabaseCount('vendors', 0);
     }
 
+    public function test_password_longer_than_13_characters_is_rejected(): void
+    {
+        config(['security.registration_enabled' => true]);
+
+        $this->post(route('register.store'), array_replace($this->registrationData(), ['password' => 'A-very-long-password', 'password_confirmation' => 'A-very-long-password']))
+            ->assertSessionHasErrors('password');
+
+        $this->assertDatabaseCount('users', 0);
+    }
+
     public function test_registration_cannot_claim_an_existing_unlinked_vendor_email(): void
     {
         config(['security.registration_enabled' => true]);
@@ -255,8 +265,8 @@ class SecurityHardeningTest extends TestCase
     {
         return [
             'first_name' => 'New', 'last_name' => 'Vendor', 'email' => 'new@example.com',
-            'mobile_number' => '9171234567', 'password' => 'A-unique-long-passphrase-123',
-            'password_confirmation' => 'A-unique-long-passphrase-123', 'terms' => '1', 'role' => 'admin',
+            'mobile_number' => '9171234567', 'password' => 'password12345',
+            'password_confirmation' => 'password12345', 'terms' => '1', 'role' => 'admin',
         ];
     }
 
